@@ -83,7 +83,6 @@ export default function SandboxesPage(): React.ReactElement {
   const remoteNode = appBar.selectedRemoteNode || 'local';
   const { enabled: namespacesOn } = useNamespaces();
   const isAdmin = useIsAdmin();
-  const terminalOffered = useTerminalOffered(remoteNode);
   const rights = useSandboxRights();
   const [pending, setPending] = React.useState<PendingAction | null>(null);
   const [newTerminal, setNewTerminal] = React.useState(false);
@@ -98,6 +97,7 @@ export default function SandboxesPage(): React.ReactElement {
   const check = useQuery('/sandboxes/check', query);
   const sandboxes = list.data?.sandboxes ?? [];
   const missing = check.data?.missing ?? [];
+  const terminalOffered = useTerminalOffered(remoteNode, check.data?.supported);
 
   const refresh = async () => {
     await Promise.all([list.mutate(), check.mutate()]);
@@ -148,6 +148,7 @@ export default function SandboxesPage(): React.ReactElement {
                 sandbox={sandbox}
                 namespacesOn={namespacesOn}
                 remoteNode={remoteNode}
+                terminalOffered={terminalOffered}
                 rights={rights(sandbox)}
                 onStop={() => setPending({ kind: 'stop', sandbox })}
                 onDelete={() => setPending({ kind: 'delete', sandbox })}
@@ -262,6 +263,7 @@ function SandboxRow({
   sandbox,
   namespacesOn,
   remoteNode,
+  terminalOffered,
   rights,
   onStop,
   onDelete,
@@ -269,6 +271,7 @@ function SandboxRow({
   sandbox: Sandbox;
   namespacesOn: boolean;
   remoteNode: string;
+  terminalOffered: boolean;
   rights: SandboxRights;
   onStop: () => void;
   onDelete: () => void;
@@ -364,6 +367,7 @@ function SandboxRow({
           sandbox={sandbox}
           namespacesOn={namespacesOn}
           remoteNode={remoteNode}
+          terminalOffered={terminalOffered}
           rights={rights}
           onStop={onStop}
           onDelete={onDelete}
@@ -377,6 +381,7 @@ function SandboxMenu({
   sandbox,
   namespacesOn,
   remoteNode,
+  terminalOffered,
   rights,
   onStop,
   onDelete,
@@ -384,13 +389,13 @@ function SandboxMenu({
   sandbox: Sandbox;
   namespacesOn: boolean;
   remoteNode: string;
+  terminalOffered: boolean;
   rights: SandboxRights;
   onStop: () => void;
   onDelete: () => void;
 }): React.ReactElement | null {
   const { ts } = useI18n();
   const isAdmin = useIsAdmin();
-  const terminalOffered = useTerminalOffered(remoteNode);
   const terminalBlock = useTerminalBlock(remoteNode);
   const running = sandbox.state === SandboxState.running;
   const terminal = isAdmin && terminalOffered && rights.terminal;

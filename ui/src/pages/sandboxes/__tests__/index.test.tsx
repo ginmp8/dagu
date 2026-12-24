@@ -215,19 +215,28 @@ describe('SandboxesPage', () => {
     });
 
     // A sandbox that another build of Dagu made in the same data directory
-    // is listed, and can be stopped and deleted.
-    it('offers no terminal in a listed sandbox', async () => {
-      answer([sandbox('dev')], windows, false);
-      renderPage();
+    // is listed, and can be stopped and deleted. A remote node whose host
+    // never runs a sandbox offers no terminal in its own UI either, so this
+    // server, which runs them, does not send the user there.
+    it.each([
+      { node: 'local', serverSupported: false },
+      { node: 'edge-1', serverSupported: true },
+    ])(
+      'offers no terminal in a listed sandbox of $node',
+      async ({ node, serverSupported }) => {
+        session.sandboxSupported = serverSupported;
+        answer([sandbox('dev')], windows, false);
+        renderPage(node);
 
-      await openActions('dev');
-      expect(
-        screen.getAllByRole('menuitem').map((item) => item.textContent)
-      ).toEqual(['Stop', 'Delete']);
-      expect(
-        screen.queryByRole('button', { name: 'Open terminal' })
-      ).toBeNull();
-    });
+        await openActions('dev');
+        expect(
+          screen.getAllByRole('menuitem').map((item) => item.textContent)
+        ).toEqual(['Stop', 'Delete']);
+        expect(
+          screen.queryByRole('button', { name: 'Open terminal' })
+        ).toBeNull();
+      }
+    );
   });
 
   // The page shows how to make a first sandbox only once the host check
