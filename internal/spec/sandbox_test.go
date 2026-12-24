@@ -28,7 +28,7 @@ var (
 
 func loadSandboxed(t *testing.T, yaml string, opts ...spec.LoadOption) *ir.DAG {
 	t.Helper()
-	cfg := &config.Config{SandboxEnabled: true}
+	cfg := &config.Config{}
 	cfg.Paths.DataDir = sandboxDataDir
 	dag, err := spec.LoadYAML(config.WithConfig(t.Context(), cfg), []byte(yaml), opts...)
 	require.NoError(t, err)

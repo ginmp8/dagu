@@ -22,7 +22,6 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"github.com/dagucloud/dagu/v2/internal/cmn/config"
 	"github.com/dagucloud/dagu/v2/internal/namespace"
 	"github.com/dagucloud/dagu/v2/internal/persis/file/namespaceregistry"
 	"github.com/dagucloud/dagu/v2/internal/runtime/sandboxstep"
@@ -30,10 +29,6 @@ import (
 	"github.com/dagucloud/dagu/v2/internal/sandbox/guest"
 	"github.com/dagucloud/dagu/v2/internal/sandbox/owner"
 )
-
-// sandboxCommandName names the command group of sandboxes (Spec 117,
-// "Commands"). It stays hidden while sandboxes are experimental.
-const sandboxCommandName = "sandbox"
 
 var (
 	sandboxJSONFlag = commandLineFlag{
@@ -52,23 +47,19 @@ var (
 var shellSignals = []os.Signal{syscall.SIGINT, syscall.SIGQUIT, syscall.SIGTERM, syscall.SIGHUP}
 
 // Sandbox returns the command group that checks this host for sandboxes,
-// and lists, opens, stops, and deletes its named sandboxes. While
-// experimental_sandbox is off, each of its commands answers as a command
-// that does not exist.
+// and lists, opens, stops, and deletes its named sandboxes (Spec 117,
+// "Commands").
 func Sandbox() *cobra.Command {
-	cmd := newSandboxCommand(&cobra.Command{
-		Use:    sandboxCommandName,
-		Short:  "Check this host for sandboxes, and list, open, stop, and delete them",
-		Hidden: true,
-	}, nil, cobra.NoArgs, func(ctx *Context, _ []string) error {
+	cmd := NewCommand(&cobra.Command{
+		Use:   "sandbox",
+		Short: "Check this host for sandboxes, and list, open, stop, and delete them",
+		Args:  cobra.NoArgs,
+	}, nil, func(ctx *Context, _ []string) error {
 		return ctx.Command.Help()
 	})
-	hideHelp(cmd, sandboxesOn, unknownSandboxCommand)
 	cmd.AddCommand(sandboxCheckCommand(), sandboxLsCommand(), sandboxShellCommand(), sandboxStopCommand(), sandboxRmCommand())
 	return cmd
 }
-
-func sandboxesOn(cfg *config.Config) bool { return cfg.SandboxEnabled }
 
 // reachesDeletedNamespaces reports whether commandName names a command of
 // sandboxes that also takes the ID of a namespace that no longer exists:
@@ -144,34 +135,14 @@ func namespaceIDs(ctx context.Context, registry namespace.Registry) (map[string]
 	return ids, nil
 }
 
-// unknownSandboxCommand prints and returns the error of a command that does
-// not exist.
-func unknownSandboxCommand(cmd *cobra.Command) error {
-	return unknownCommand(cmd, sandboxCommandName)
-}
-
-// newSandboxCommand returns a command that, while sandboxes are off,
-// answers as for a command that does not exist, whatever its arguments.
-func newSandboxCommand(cmd *cobra.Command, flags []commandLineFlag, args cobra.PositionalArgs, run func(*Context, []string) error) *cobra.Command {
-	cmd.Args = cobra.ArbitraryArgs
-	return NewCommand(cmd, flags, func(ctx *Context, values []string) error {
-		if !ctx.Config.SandboxEnabled {
-			return unknownSandboxCommand(ctx.Command)
-		}
-		if err := withUsageLine(ctx.Command, args(ctx.Command, values)); err != nil {
-			return err
-		}
-		return run(ctx, values)
-	})
-}
-
 func sandboxCheckCommand() *cobra.Command {
-	return newSandboxCommand(&cobra.Command{
+	return NewCommand(&cobra.Command{
 		Use:   "check",
 		Short: "Say whether this host can run sandboxes",
 		Long: `Say whether this host can run sandboxes. If it cannot, list what it lacks,
 with the commands that add it, and exit with 1.`,
-	}, nil, cobra.NoArgs, func(ctx *Context, _ []string) error {
+		Args: cobra.NoArgs,
+	}, nil, func(ctx *Context, _ []string) error {
 		if err := owner.Check(); err != nil {
 			return err
 		}
@@ -181,7 +152,7 @@ with the commands that add it, and exit with 1.`,
 }
 
 func sandboxLsCommand() *cobra.Command {
-	return newSandboxCommand(&cobra.Command{
+	return NewCommand(&cobra.Command{
 		Use:   "ls",
 		Short: "List the named sandboxes of this host",
 		Long: `List the named sandboxes of this host, with their states, images, sizes, and
@@ -191,7 +162,8 @@ it.
 
 --json prints a list, empty when there is no sandbox, with the image digest,
 whether a person opened a shell in each, and the steps that use it now.`,
-	}, []commandLineFlag{sandboxJSONFlag}, cobra.NoArgs, runSandboxLs)
+		Args: cobra.NoArgs,
+	}, []commandLineFlag{sandboxJSONFlag}, runSandboxLs)
 }
 
 func runSandboxLs(ctx *Context, _ []string) error {
@@ -332,7 +304,7 @@ func writeSandboxesTable(out io.Writer, infos []owner.Info, withNamespace bool, 
 }
 
 func sandboxShellCommand() *cobra.Command {
-	return newSandboxCommand(&cobra.Command{
+	return NewCommand(&cobra.Command{
 		Use:   "shell <name> [-- <command>...]",
 		Short: "Run a shell, or a command, in a sandbox",
 		Long: `Run the shell of root, or the command, in the named sandbox, in /root, and exit
@@ -353,7 +325,8 @@ step does, so that a person can sign the CLI in, also before a step used the
 sandbox:
 
   dagu sandbox shell dev -- claude`,
-	}, []commandLineFlag{sandboxImageFlag}, sandboxShellArgs, runSandboxShell)
+		Args: sandboxShellArgs,
+	}, []commandLineFlag{sandboxImageFlag}, runSandboxShell)
 }
 
 // sandboxShellArgs requires the name of the sandbox before the command.
@@ -473,12 +446,13 @@ func terminalSize(fd int) (guest.TerminalSize, error) {
 }
 
 func sandboxStopCommand() *cobra.Command {
-	return newSandboxCommand(&cobra.Command{
+	return NewCommand(&cobra.Command{
 		Use:   "stop <name>",
 		Short: "Stop a sandbox and keep its files",
 		Long: `Stop the named sandbox and keep its files. It fails, and changes nothing, while
 a step or a shell uses the sandbox or waits for it.`,
-	}, nil, cobra.ExactArgs(1), func(ctx *Context, args []string) error {
+		Args: cobra.ExactArgs(1),
+	}, nil, func(ctx *Context, args []string) error {
 		ns, deleted, err := sandboxNamespace(ctx)
 		if err != nil {
 			return err
@@ -493,13 +467,14 @@ a step or a shell uses the sandbox or waits for it.`,
 }
 
 func sandboxRmCommand() *cobra.Command {
-	return newSandboxCommand(&cobra.Command{
+	return NewCommand(&cobra.Command{
 		Use:   "rm <name>",
 		Short: "Delete a sandbox and its files",
 		Long: `Delete the named sandbox and its files, sign-ins included. The next step that
 uses the name makes the sandbox again. It fails, and changes nothing, while a
 step or a shell uses the sandbox or waits for it.`,
-	}, nil, cobra.ExactArgs(1), func(ctx *Context, args []string) error {
+		Args: cobra.ExactArgs(1),
+	}, nil, func(ctx *Context, args []string) error {
 		ns, deleted, err := sandboxNamespace(ctx)
 		if err != nil {
 			return err

@@ -15,8 +15,8 @@ type SandboxHost interface {
 	terminal.Sandboxes
 }
 
-// WithSandboxHost sets the host whose sandboxes the server serves while
-// experimental_sandbox is on. Without it, the server serves none.
+// WithSandboxHost sets the host whose sandboxes the server serves. Without
+// it, the server serves none.
 func WithSandboxHost(host SandboxHost) ServerOption {
 	return func(s *Server) {
 		s.sandboxHost = host
@@ -25,7 +25,7 @@ func WithSandboxHost(host SandboxHost) ServerOption {
 
 // sandboxesOn reports whether the server serves sandboxes.
 func (srv *Server) sandboxesOn() bool {
-	return srv.sandboxHost != nil && srv.config.SandboxEnabled
+	return srv.sandboxHost != nil
 }
 
 // sandboxShells returns what lets a terminal session run its shell in a

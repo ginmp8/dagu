@@ -15,12 +15,9 @@ import (
 	"github.com/dagucloud/dagu/v2/conformance/harness"
 )
 
-const (
-	switchOn = "DAGU_EXPERIMENTAL_SANDBOX=true"
-	// inheritHint ends the refusal of a step that would run in the sandbox
-	// of the DAG.
-	inheritHint = "set sandbox: false on the step to run it without the sandbox of the DAG"
-)
+// inheritHint ends the refusal of a step that would run in the sandbox of
+// the DAG.
+const inheritHint = "set sandbox: false on the step to run it without the sandbox of the DAG"
 
 func TestSandboxErrors(t *testing.T) {
 	t.Parallel()
@@ -83,7 +80,7 @@ func TestSandboxErrors(t *testing.T) {
 		t.Run(tc.file, func(t *testing.T) {
 			t.Parallel()
 
-			result := harness.NewRunner(t).RunWithEnv([]string{switchOn}, "validate", tc.file)
+			result := harness.NewRunner(t).Run("validate", tc.file)
 			result.ExpectNonZeroExitCode()
 			result.ExpectStderrContains(tc.parts...)
 		})
@@ -101,7 +98,7 @@ func TestSandboxForms(t *testing.T) {
 		t.Run(file, func(t *testing.T) {
 			t.Parallel()
 
-			harness.NewRunner(t).RunWithEnv([]string{switchOn}, "validate", file).ExpectExitCode(0)
+			harness.NewRunner(t).Run("validate", file).ExpectExitCode(0)
 		})
 	}
 }
@@ -112,10 +109,10 @@ func TestSandboxInheritedConnection(t *testing.T) {
 	t.Parallel()
 
 	dagu := harness.NewRunner(t)
-	dagu.RunWithEnv([]string{switchOn}, "validate", "inherited_connection.yaml").ExpectExitCode(0)
+	dagu.Run("validate", "inherited_connection.yaml").ExpectExitCode(0)
 
 	config := dagu.ProjectPath("config_require_connections.yaml")
-	result := dagu.RunWithEnv([]string{switchOn}, "validate", "--config", config, "inherited_connection.yaml")
+	result := dagu.Run("validate", "--config", config, "inherited_connection.yaml")
 	result.ExpectNonZeroExitCode()
 	result.ExpectStderrContains(`step "a"`, "a model connection does not support it yet", inheritHint)
 }
@@ -137,7 +134,7 @@ func TestSandboxInBaseConfig(t *testing.T) {
 
 			base, err := filepath.Abs(filepath.Join("testdata", "base", tc.base))
 			require.NoError(t, err)
-			result := harness.NewRunner(t).RunWithEnv([]string{switchOn, "DAGU_BASE_CONFIG=" + base}, "validate", filepath.Join("base", "plain.yaml"))
+			result := harness.NewRunner(t).RunWithEnv([]string{"DAGU_BASE_CONFIG=" + base}, "validate", filepath.Join("base", "plain.yaml"))
 			result.ExpectNonZeroExitCode()
 			result.ExpectStderrContains(tc.field, "a base config cannot have a sandbox")
 		})
@@ -154,7 +151,7 @@ func TestSandboxFailsClosed(t *testing.T) {
 	dagu := harness.NewRunner(t)
 	dagu = dagu.WithBinary(harness.CopyBinary(t, t.TempDir()))
 	trace := t.TempDir()
-	env := []string{switchOn, "TRACE=" + trace, "DAGU_ENV_PASSTHROUGH=TRACE",
+	env := []string{"TRACE=" + trace, "DAGU_ENV_PASSTHROUGH=TRACE",
 		"DAGU_HOME=" + filepath.Join(t.TempDir(), "dagu")}
 	dagu.RunWithEnv(env, "start", "fails_closed.yaml").ExpectExitCode(1)
 
@@ -196,7 +193,7 @@ func unfitHost() string {
 func TestSandboxDryRun(t *testing.T) {
 	t.Parallel()
 
-	result := harness.NewRunner(t).RunWithEnv([]string{switchOn}, "dry", "--format", "json", "fails_closed.yaml")
+	result := harness.NewRunner(t).Run("dry", "--format", "json", "fails_closed.yaml")
 	result.ExpectExitCode(0)
 	var report struct {
 		Checks []struct{ Step, Field, Message string }
@@ -211,7 +208,7 @@ func TestSandboxCommandsNone(t *testing.T) {
 	t.Parallel()
 
 	dagu := harness.NewRunner(t)
-	env := []string{switchOn, "DAGU_HOME=" + filepath.Join(t.TempDir(), "dagu")}
+	env := []string{"DAGU_HOME=" + filepath.Join(t.TempDir(), "dagu")}
 	ls := dagu.RunWithEnv(env, "sandbox", "ls")
 	ls.ExpectExitCode(0)
 	ls.ExpectStdout("No sandboxes\n")
@@ -233,7 +230,7 @@ func TestSandboxCheckLacking(t *testing.T) {
 
 	dagu := harness.NewRunner(t)
 	alone := dagu.WithBinary(harness.CopyBinary(t, t.TempDir()))
-	result := alone.RunWithEnv([]string{switchOn}, "sandbox", "check")
+	result := alone.Run("sandbox", "check")
 	result.ExpectExitCode(1)
 	if goruntime.GOOS == "windows" {
 		result.ExpectStderrContains("sandboxes do not run on windows")
@@ -241,28 +238,4 @@ func TestSandboxCheckLacking(t *testing.T) {
 	}
 	result.ExpectStderrContains("this host cannot start a sandbox:",
 		"Install the programs beside dagu, or build them with: make sandbox")
-}
-
-// The switch hides the commands of sandboxes.
-func TestSandboxCommandsSwitchOff(t *testing.T) {
-	t.Parallel()
-
-	result := harness.NewRunner(t).RunWithEnv([]string{"DAGU_HOME=" + t.TempDir()}, "sandbox", "ls")
-	result.ExpectNonZeroExitCode()
-	result.ExpectStderrContains(`unknown command "sandbox" for "dagu"`)
-}
-
-// The switch hides the key, also on an action that cannot have it.
-func TestSwitchOff(t *testing.T) {
-	t.Parallel()
-
-	for _, file := range []string{"valid_forms.yaml", "invalid_human_task.yaml"} {
-		t.Run(file, func(t *testing.T) {
-			t.Parallel()
-
-			result := harness.NewRunner(t).Run("validate", file)
-			result.ExpectNonZeroExitCode()
-			result.ExpectStderrContains(`unknown field "sandbox"`)
-		})
-	}
 }

@@ -102,33 +102,12 @@ func (h *fakeSandboxHost) OpenShell(context.Context, namespace.Namespace, string
 	return nil, errors.New("the test opens no shell")
 }
 
-func sandboxesOn(cfg *config.Config) { cfg.SandboxEnabled = true }
-
 func listedSandboxes(t *testing.T, server test.Server, token string) []api.Sandbox {
 	t.Helper()
 	resp := server.Client().Get("/api/v1/sandboxes").WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t)
 	var list api.SandboxesResponse
 	resp.Unmarshal(t, &list)
 	return list.Sandboxes
-}
-
-// While experimental_sandbox is off, the server answers no sandbox endpoint,
-// and its API document lists none.
-func TestSandboxes_Off(t *testing.T) {
-	t.Parallel()
-	server := setupBuiltinAuthServerWith(t, test.WithServerOptions(frontend.WithSandboxHost(newFakeSandboxHost())))
-	token := getAdminToken(t, server)
-
-	server.Client().Get("/api/v1/sandboxes").WithBearerToken(token).ExpectStatus(http.StatusNotFound).Send(t)
-	server.Client().Post("/api/v1/sandboxes/default/dev/stop", nil).WithBearerToken(token).ExpectStatus(http.StatusNotFound).Send(t)
-
-	resp := server.Client().Get("/api/v1/openapi.json").WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t)
-	var doc struct {
-		Paths map[string]any `json:"paths"`
-	}
-	resp.Unmarshal(t, &doc)
-	assert.NotContains(t, doc.Paths, "/sandboxes")
-	assert.NotContains(t, doc.Paths, "/sandboxes/check")
 }
 
 // The list shows each sandbox, by name, the host check says what is missing
@@ -148,10 +127,7 @@ func TestSandboxes_Actions(t *testing.T) {
 		owner.Info{Namespace: owner.Namespace{Name: "default"}, Name: "busy", Image: "alpine", Digest: "sha256:def"},
 	)
 	server := setupBuiltinAuthServerWith(t,
-		test.WithConfigMutator(func(cfg *config.Config) {
-			sandboxesOn(cfg)
-			cfg.Server.Audit.Enabled = true
-		}),
+		test.WithConfigMutator(func(cfg *config.Config) { cfg.Server.Audit.Enabled = true }),
 		test.WithServerOptions(frontend.WithSandboxHost(host)))
 	admin := getAdminToken(t, server)
 	viewer := createAPIKeyForRole(t, server, admin, "viewer", api.UserRoleViewer)
@@ -205,9 +181,7 @@ func TestSandboxes_Actions(t *testing.T) {
 func TestSandboxes_CheckFails(t *testing.T) {
 	t.Parallel()
 	host := &failingCheckHost{fakeSandboxHost: newFakeSandboxHost()}
-	server := setupBuiltinAuthServerWith(t,
-		test.WithConfigMutator(sandboxesOn),
-		test.WithServerOptions(frontend.WithSandboxHost(host)))
+	server := setupBuiltinAuthServerWith(t, test.WithServerOptions(frontend.WithSandboxHost(host)))
 
 	resp := server.Client().Get("/api/v1/sandboxes/check").WithBearerToken(getAdminToken(t, server)).
 		ExpectStatus(http.StatusInternalServerError).Send(t)
@@ -283,7 +257,6 @@ func TestSandboxes_Namespaces(t *testing.T) {
 	t.Parallel()
 	host := newFakeSandboxHost()
 	server, admin := setupNamespaceDAGsServerWith(t, func(cfg *config.Config) {
-		sandboxesOn(cfg)
 		cfg.Server.Audit.Enabled = true
 	}, test.WithServerOptions(frontend.WithSandboxHost(host)))
 	registered := func(name string) owner.Namespace {

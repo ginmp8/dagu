@@ -43,8 +43,7 @@ type SandboxHost interface {
 const sandboxesPath = "sandboxes"
 
 // WithSandboxHost sets the host whose sandboxes the API serves. Without
-// it, or while experimental_sandbox is off, the API answers no sandbox
-// endpoint.
+// it, the API answers no sandbox endpoint.
 func WithSandboxHost(host SandboxHost) APIOption {
 	return func(a *API) {
 		a.sandboxes = host
@@ -53,7 +52,7 @@ func WithSandboxHost(host SandboxHost) APIOption {
 
 // sandboxesOn reports whether the API serves the sandbox endpoints.
 func (a *API) sandboxesOn() bool {
-	return a.sandboxes != nil && a.config.SandboxEnabled
+	return a.sandboxes != nil
 }
 
 // isSandboxPath reports whether path, under mountedAPIPath, is that of a

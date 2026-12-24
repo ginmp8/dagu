@@ -45,8 +45,6 @@ const (
 	excludedDirMode = 0o750
 )
 
-var errOff = errors.New("sandboxed steps need experimental_sandbox in the configuration of this host")
-
 // Sandbox is the sandbox of one attempt of a step.
 type Sandbox struct {
 	box     *owner.Sandbox
@@ -85,9 +83,6 @@ type Sandbox struct {
 // gets the lines of the step's log about the sandbox.
 func Open(ctx context.Context, log io.Writer) (*Sandbox, error) {
 	cfg := config.GetConfig(ctx)
-	if !cfg.SandboxEnabled {
-		return nil, errOff
-	}
 	env := runtime.GetEnv(ctx)
 	sb, err := stepSandbox(ctx, env.Step)
 	if err != nil {

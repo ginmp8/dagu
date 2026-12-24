@@ -2,17 +2,10 @@
 
 ## Status
 
-Partially implemented.
+Partially implemented. Each part updates this status and adds conformance
+tests for what the binary shows.
 
-The behavior lands in parts behind the undocumented switch
-`experimental_sandbox`, off by default. With the switch off, `sandbox` is an
-unknown field of a DAG and of a step, `dagu sandbox` answers as a command
-that does not exist, and the server has no page Sandboxes and no endpoint of
-sandboxes. Each part updates this status and adds conformance tests
-for what the binary shows. The switch goes away when every section below is
-implemented.
-
-Implemented so far, with the switch on:
+Implemented so far:
 
 - [The Field `sandbox`](#the-field-sandbox),
   [Which Steps Run in a Sandbox](#which-steps-run-in-a-sandbox), and what

@@ -1218,7 +1218,7 @@ func TestAgent_Run(t *testing.T) {
 	// before its first step.
 	t.Run("SandboxedStepRejectedOnRemoteWorker", func(t *testing.T) {
 		t.Parallel()
-		th := test.Setup(t, test.WithConfigMutator(func(cfg *config.Config) { cfg.SandboxEnabled = true }))
+		th := test.Setup(t)
 		dag := th.DAG(t, `type: chain
 steps:
   - id: host

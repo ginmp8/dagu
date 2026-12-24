@@ -1323,12 +1323,10 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                             path="/skills"
                                             element={<SkillsPage />}
                                           />
-                                          {config.sandboxEnabled && (
-                                            <Route
-                                              path="/sandboxes"
-                                              element={<SandboxesPage />}
-                                            />
-                                          )}
+                                          <Route
+                                            path="/sandboxes"
+                                            element={<SandboxesPage />}
+                                          />
                                           <Route
                                             path="/skills/:name"
                                             element={<SkillPage />}
