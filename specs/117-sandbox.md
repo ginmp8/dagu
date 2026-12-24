@@ -502,8 +502,8 @@ Hardware virtualization is not needed on Linux.
 
 On a host of the row Other, and with the x86-64 build of Dagu on macOS, Dagu
 never starts a sandbox, whatever the host adds. There, `dagu sandbox` offers
-only `check` in its help, and the page Sandboxes offers neither a terminal nor
-how to describe a first sandbox.
+only `check` in its help, the UI offers no terminal of a sandbox, and the page
+Sandboxes does not show how to describe a first sandbox.
 
 Dagu uses only the sandbox programs of its own release. If they are missing or are
 not the ones of the release, a step or a shell fails and says so before Dagu pulls

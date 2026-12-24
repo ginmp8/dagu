@@ -21,6 +21,16 @@ export function useTerminalBlock(remoteNode: string): TerminalBlock | null {
   return remoteNode === 'local' ? null : 'remote';
 }
 
+/**
+ * Returns whether the UI offers the terminal of a sandbox of remoteNode. It
+ * offers none in the sandboxes of this server where Dagu never starts a
+ * sandbox, as no setting opens one there.
+ */
+export function useTerminalOffered(remoteNode: string): boolean {
+  const { sandboxSupported } = useConfig();
+  return remoteNode !== 'local' || sandboxSupported === true;
+}
+
 /** Says why the terminal of a sandbox cannot open, and what to do instead. */
 export function TerminalUnavailableHint({
   block,

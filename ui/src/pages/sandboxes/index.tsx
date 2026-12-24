@@ -54,6 +54,7 @@ import { NewTerminalDialog } from './NewTerminalDialog';
 import {
   TerminalUnavailableHint,
   useTerminalBlock,
+  useTerminalOffered,
 } from './TerminalUnavailable';
 import { sandboxTerminalLink } from './terminal';
 
@@ -82,6 +83,7 @@ export default function SandboxesPage(): React.ReactElement {
   const remoteNode = appBar.selectedRemoteNode || 'local';
   const { enabled: namespacesOn } = useNamespaces();
   const isAdmin = useIsAdmin();
+  const terminalOffered = useTerminalOffered(remoteNode);
   const rights = useSandboxRights();
   const [pending, setPending] = React.useState<PendingAction | null>(null);
   const [newTerminal, setNewTerminal] = React.useState(false);
@@ -96,9 +98,6 @@ export default function SandboxesPage(): React.ReactElement {
   const check = useQuery('/sandboxes/check', query);
   const sandboxes = list.data?.sandboxes ?? [];
   const missing = check.data?.missing ?? [];
-  // What the host can do is known once the check answered or failed.
-  const checked = !!check.data || !!check.error;
-  const unsupported = check.data?.supported === false;
 
   const refresh = async () => {
     await Promise.all([list.mutate(), check.mutate()]);
@@ -113,10 +112,15 @@ export default function SandboxesPage(): React.ReactElement {
         onRetry={() => void list.mutate()}
       />
     );
-  } else if (!list.data || (sandboxes.length === 0 && !checked)) {
+  } else if (
+    !list.data ||
+    (sandboxes.length === 0 && !check.data && !check.error)
+  ) {
     content = <PageLoading />;
   } else if (sandboxes.length === 0) {
-    content = unsupported ? null : <FirstSandbox />;
+    // Without an answer of the check, the page cannot tell whether a
+    // sandbox ever runs on the host.
+    content = check.data?.supported ? <FirstSandbox /> : null;
   } else {
     content = (
       <div className="card-obsidian overflow-auto">
@@ -167,7 +171,7 @@ export default function SandboxesPage(): React.ReactElement {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {isAdmin && checked && !unsupported && (
+          {isAdmin && terminalOffered && (
             <Button
               size="sm"
               className="h-8"
@@ -191,7 +195,10 @@ export default function SandboxesPage(): React.ReactElement {
         />
       ) : (
         missing.length > 0 && (
-          <HostCheck missing={missing} unsupported={unsupported} />
+          <HostCheck
+            missing={missing}
+            unsupported={check.data?.supported === false}
+          />
         )
       )}
       {content}
@@ -383,9 +390,11 @@ function SandboxMenu({
 }): React.ReactElement | null {
   const { ts } = useI18n();
   const isAdmin = useIsAdmin();
+  const terminalOffered = useTerminalOffered(remoteNode);
   const terminalBlock = useTerminalBlock(remoteNode);
   const running = sandbox.state === SandboxState.running;
-  if (!isAdmin && !rights.stop && !rights.delete) return null;
+  const terminal = isAdmin && terminalOffered && rights.terminal;
+  if (!terminal && !rights.stop && !rights.delete) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -398,8 +407,7 @@ function SandboxMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="max-w-72">
-        {isAdmin &&
-          rights.terminal &&
+        {terminal &&
           (terminalBlock ? (
             <DropdownMenuItem disabled className="whitespace-normal">
               <SquareTerminal className="mr-2 h-4 w-4 shrink-0" />

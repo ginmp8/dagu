@@ -10,12 +10,19 @@ import { RemoteNodeProvider } from '@/contexts/RemoteNodeContext';
 import { node } from '../../data/__tests__/fixtures';
 import { StepSandbox } from '../StepSandbox';
 
-const session = vi.hoisted(() => ({ admin: true, terminalEnabled: true }));
+const session = vi.hoisted(() => ({
+  admin: true,
+  terminalEnabled: true,
+  sandboxSupported: true,
+}));
 vi.mock('@/contexts/AuthContext', () => ({
   useIsAdmin: () => session.admin,
 }));
 vi.mock('@/contexts/ConfigContext', () => ({
-  useConfig: () => ({ terminalEnabled: session.terminalEnabled }),
+  useConfig: () => ({
+    terminalEnabled: session.terminalEnabled,
+    sandboxSupported: session.sandboxSupported,
+  }),
 }));
 vi.mock('@/contexts/NamespaceContext', () => ({
   useRequestNamespace: () => 'payments',
@@ -44,6 +51,7 @@ describe('StepSandbox', () => {
   beforeEach(() => {
     session.admin = true;
     session.terminalEnabled = true;
+    session.sandboxSupported = true;
   });
 
   it('shows the sandbox, its image and digest, and the limits it reached', () => {
@@ -105,6 +113,17 @@ describe('StepSandbox', () => {
     expect(screen.getAllByText('edge-1')[0]?.parentElement).toHaveTextContent(
       'The terminal opens on this server, not on edge-1. Open the UI of edge-1 for a terminal in its sandboxes.'
     );
+  });
+
+  // Turning the web terminal on would not open one there, so no hint says so.
+  it('offers no terminal where Dagu never starts a sandbox', () => {
+    session.sandboxSupported = false;
+    session.terminalEnabled = false;
+    renderSandbox({ name: 'dev' }, NodeStatus.Failed, harness);
+
+    expect(screen.getByRole('region', { name: 'Sandbox' })).toBeVisible();
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByText(/The web terminal is off/)).toBeNull();
   });
 
   it('offers no terminal for a step that succeeded, ran no harness, or to another user', () => {

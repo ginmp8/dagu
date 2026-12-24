@@ -24,6 +24,7 @@ vi.mock('@/hooks/api', () => ({ useQuery: vi.fn(), useClient: vi.fn() }));
 const session = vi.hoisted(() => ({
   role: 'admin' as string,
   terminalEnabled: true,
+  sandboxSupported: true,
   runDags: true,
 }));
 vi.mock('@/contexts/AuthContext', () => ({
@@ -34,6 +35,7 @@ vi.mock('@/contexts/ConfigContext', () => ({
   useConfig: () => ({
     authMode: 'builtin',
     terminalEnabled: session.terminalEnabled,
+    sandboxSupported: session.sandboxSupported,
     permissions: { runDags: session.runDags },
   }),
 }));
@@ -110,6 +112,7 @@ describe('SandboxesPage', () => {
     useClientMock.mockReset();
     session.role = UserRole.admin;
     session.terminalEnabled = true;
+    session.sandboxSupported = true;
     session.runDags = true;
   });
 
@@ -181,48 +184,73 @@ describe('SandboxesPage', () => {
     ).toHaveLength(1);
   });
 
-  it('offers neither a terminal nor a first sandbox where none ever runs', () => {
-    answer(
-      [],
-      [
-        {
-          what: 'Sandboxes do not run on this operating system.',
-          fix: 'Run the sandboxed steps on Linux, or on a Mac with Apple silicon.',
-        },
-      ],
-      false
-    );
-    renderPage();
-
-    const check = screen.getByRole('region', {
-      name: 'This host cannot run a sandbox',
+  describe('where Dagu never starts a sandbox', () => {
+    const windows: SandboxHostNeed[] = [
+      {
+        what: 'Sandboxes do not run on windows.',
+        fix: 'Run the sandboxed steps on Linux, or on a Mac with Apple silicon.',
+      },
+    ];
+    beforeEach(() => {
+      session.sandboxSupported = false;
     });
-    expect(
-      within(check).getByText('Each sandboxed step fails here.')
-    ).toBeVisible();
-    expect(
-      within(check).getByText('Sandboxes do not run on this operating system.')
-    ).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Open terminal' })).toBeNull();
-    expect(screen.queryByText('No sandboxes yet')).toBeNull();
+
+    it('offers neither a terminal nor a first sandbox', () => {
+      answer([], windows, false);
+      renderPage();
+
+      const check = screen.getByRole('region', {
+        name: 'This host cannot run a sandbox',
+      });
+      expect(
+        within(check).getByText('Each sandboxed step fails here.')
+      ).toBeVisible();
+      expect(
+        within(check).getByText('Sandboxes do not run on windows.')
+      ).toBeVisible();
+      expect(
+        screen.queryByRole('button', { name: 'Open terminal' })
+      ).toBeNull();
+      expect(screen.queryByText('No sandboxes yet')).toBeNull();
+    });
+
+    // A sandbox that another build of Dagu made in the same data directory
+    // is listed, and can be stopped and deleted.
+    it('offers no terminal in a listed sandbox', async () => {
+      answer([sandbox('dev')], windows, false);
+      renderPage();
+
+      await openActions('dev');
+      expect(
+        screen.getAllByRole('menuitem').map((item) => item.textContent)
+      ).toEqual(['Stop', 'Delete']);
+      expect(
+        screen.queryByRole('button', { name: 'Open terminal' })
+      ).toBeNull();
+    });
   });
 
-  // Until the check answers, the page cannot tell whether a sandbox ever
-  // runs on the host.
-  it('offers a terminal and a first sandbox once the host check answers', () => {
-    useQueryMock.mockImplementation((path: string) =>
-      path === '/sandboxes'
-        ? { data: { sandboxes: [] }, mutate: vi.fn() }
-        : { data: undefined, mutate: vi.fn() }
-    );
-    renderPage();
-    expect(screen.queryByRole('button', { name: 'Open terminal' })).toBeNull();
-    expect(screen.queryByText('No sandboxes yet')).toBeNull();
+  // The page shows how to make a first sandbox only once the host check
+  // says that one can run there. The terminal does not wait for the check.
+  it('shows a first sandbox only once the host check says that one runs', () => {
+    const pending = { data: undefined, mutate: vi.fn() };
+    const failed = { error: new Error('check failed'), mutate: vi.fn() };
+    for (const check of [pending, failed]) {
+      useQueryMock.mockImplementation((path: string) =>
+        path === '/sandboxes'
+          ? { data: { sandboxes: [] }, mutate: vi.fn() }
+          : check
+      );
+      renderPage();
+      expect(
+        screen.getByRole('button', { name: 'Open terminal' })
+      ).toBeVisible();
+      expect(screen.queryByText('No sandboxes yet')).toBeNull();
+      cleanup();
+    }
 
-    cleanup();
     answer([]);
     renderPage();
-    expect(screen.getByRole('button', { name: 'Open terminal' })).toBeVisible();
     expect(screen.getByText('No sandboxes yet')).toBeVisible();
   });
 

@@ -15,6 +15,7 @@ import { isHarnessStep } from '@/lib/harness-step';
 import {
   TerminalUnavailableHint,
   useTerminalBlock,
+  useTerminalOffered,
 } from '@/pages/sandboxes/TerminalUnavailable';
 import { sandboxTerminalLink } from '@/pages/sandboxes/terminal';
 import type { ApiNode } from '../contracts';
@@ -128,15 +129,16 @@ function RefusedList({ refused }: { refused: string[] }) {
 /**
  * Opens the terminal of the sandbox, or says why it cannot open: the web
  * terminal is off, or the run is on a remote node, while the terminal opens
- * on this server.
+ * on this server. Where Dagu never starts a sandbox, it offers none.
  */
 function SandboxTerminal({ name }: { name: string }) {
   const { ts } = useI18n();
   const isAdmin = useIsAdmin();
   const remoteNode = useRemoteNode();
+  const offered = useTerminalOffered(remoteNode);
   const block = useTerminalBlock(remoteNode);
   const namespace = useRequestNamespace();
-  if (!isAdmin) return null;
+  if (!isAdmin || !offered) return null;
   if (block) {
     return (
       <p className="pt-1">
