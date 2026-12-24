@@ -59,7 +59,14 @@ type vmKind struct {
 	programs vm.Programs
 }
 
+func unsupported() error {
+	return vm.Unsupported()
+}
+
 func newKind() (kind, error) {
+	if err := unsupported(); err != nil {
+		return nil, err
+	}
 	if self.err != nil {
 		return nil, self.err
 	}

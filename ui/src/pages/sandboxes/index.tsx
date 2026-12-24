@@ -72,7 +72,9 @@ type PendingAction = { kind: 'stop' | 'delete'; sandbox: Sandbox };
 /**
  * Lists the named sandboxes of the host of this server, with what the host
  * lacks to run one, and stops, deletes, and opens terminals in them. It reads
- * them when it opens and when the user refreshes, and never polls.
+ * them when it opens and when the user refreshes, and never polls. On a host
+ * where Dagu never starts a sandbox, it offers neither a terminal nor a first
+ * sandbox.
  */
 export default function SandboxesPage(): React.ReactElement {
   const { t, ts } = useI18n();
@@ -94,6 +96,9 @@ export default function SandboxesPage(): React.ReactElement {
   const check = useQuery('/sandboxes/check', query);
   const sandboxes = list.data?.sandboxes ?? [];
   const missing = check.data?.missing ?? [];
+  // What the host can do is known once the check answered or failed.
+  const checked = !!check.data || !!check.error;
+  const unsupported = check.data?.supported === false;
 
   const refresh = async () => {
     await Promise.all([list.mutate(), check.mutate()]);
@@ -108,10 +113,10 @@ export default function SandboxesPage(): React.ReactElement {
         onRetry={() => void list.mutate()}
       />
     );
-  } else if (!list.data) {
+  } else if (!list.data || (sandboxes.length === 0 && !checked)) {
     content = <PageLoading />;
   } else if (sandboxes.length === 0) {
-    content = <FirstSandbox />;
+    content = unsupported ? null : <FirstSandbox />;
   } else {
     content = (
       <div className="card-obsidian overflow-auto">
@@ -162,7 +167,7 @@ export default function SandboxesPage(): React.ReactElement {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          {isAdmin && (
+          {isAdmin && checked && !unsupported && (
             <Button
               size="sm"
               className="h-8"
@@ -185,7 +190,9 @@ export default function SandboxesPage(): React.ReactElement {
           onRetry={() => void check.mutate()}
         />
       ) : (
-        missing.length > 0 && <HostCheck missing={missing} />
+        missing.length > 0 && (
+          <HostCheck missing={missing} unsupported={unsupported} />
+        )
       )}
       {content}
       <SandboxActionDialog
@@ -431,11 +438,16 @@ function SandboxMenu({
   );
 }
 
-/** What the host lacks to run a sandbox, with the commands that add it. */
+/**
+ * What the host lacks to run a sandbox, with the commands that add it. On a
+ * host where Dagu never starts one, nothing that it adds helps.
+ */
 function HostCheck({
   missing,
+  unsupported,
 }: {
   missing: SandboxHostNeed[];
+  unsupported: boolean;
 }): React.ReactElement {
   const { ts } = useI18n();
   return (
@@ -457,9 +469,11 @@ function HostCheck({
               {ts('This host cannot run a sandbox')}
             </h2>
             <p className="text-muted-foreground">
-              {ts(
-                'Each sandboxed step fails here until the host has what is missing.'
-              )}
+              {unsupported
+                ? ts('Each sandboxed step fails here.')
+                : ts(
+                    'Each sandboxed step fails here until the host has what is missing.'
+                  )}
             </p>
           </div>
           <ul className="space-y-2">

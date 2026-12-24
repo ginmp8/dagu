@@ -394,6 +394,13 @@ func Check() error {
 	return k.check()
 }
 
+// Unsupported returns a *sandbox.HostError when this dagu never starts a
+// sandbox on this host, whatever the host adds, as on Windows. Otherwise it
+// returns nil. Unlike Check, it reads no file and starts no program.
+func Unsupported() error {
+	return unsupported()
+}
+
 // settingsOf returns the settings of sb, and checks them.
 func settingsOf(sb ir.Sandbox, host Host) (settings, error) {
 	switch {

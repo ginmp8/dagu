@@ -1,7 +1,13 @@
 // Copyright The Dagu Authors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { render, screen, waitFor, within } from '@testing-library/react';
+import {
+  cleanup,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import userEvent from '@/test/userEvent';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -56,13 +62,14 @@ function sandbox(name: string, overrides: Partial<Sandbox> = {}): Sandbox {
 // that the page calls to read them again.
 function answer(
   sandboxes: Sandbox[] | undefined,
-  missing: SandboxHostNeed[] = []
+  missing: SandboxHostNeed[] = [],
+  supported = true
 ) {
   const mutateList = vi.fn();
   useQueryMock.mockImplementation((path: string) =>
     path === '/sandboxes'
       ? { data: sandboxes && { sandboxes }, mutate: mutateList }
-      : { data: { missing }, mutate: vi.fn() }
+      : { data: { supported, missing }, mutate: vi.fn() }
   );
   return mutateList;
 }
@@ -172,6 +179,51 @@ describe('SandboxesPage', () => {
     expect(
       within(check).getAllByRole('button', { name: 'Copy the commands' })
     ).toHaveLength(1);
+  });
+
+  it('offers neither a terminal nor a first sandbox where none ever runs', () => {
+    answer(
+      [],
+      [
+        {
+          what: 'Sandboxes do not run on this operating system.',
+          fix: 'Run the sandboxed steps on Linux, or on a Mac with Apple silicon.',
+        },
+      ],
+      false
+    );
+    renderPage();
+
+    const check = screen.getByRole('region', {
+      name: 'This host cannot run a sandbox',
+    });
+    expect(
+      within(check).getByText('Each sandboxed step fails here.')
+    ).toBeVisible();
+    expect(
+      within(check).getByText('Sandboxes do not run on this operating system.')
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Open terminal' })).toBeNull();
+    expect(screen.queryByText('No sandboxes yet')).toBeNull();
+  });
+
+  // Until the check answers, the page cannot tell whether a sandbox ever
+  // runs on the host.
+  it('offers a terminal and a first sandbox once the host check answers', () => {
+    useQueryMock.mockImplementation((path: string) =>
+      path === '/sandboxes'
+        ? { data: { sandboxes: [] }, mutate: vi.fn() }
+        : { data: undefined, mutate: vi.fn() }
+    );
+    renderPage();
+    expect(screen.queryByRole('button', { name: 'Open terminal' })).toBeNull();
+    expect(screen.queryByText('No sandboxes yet')).toBeNull();
+
+    cleanup();
+    answer([]);
+    renderPage();
+    expect(screen.getByRole('button', { name: 'Open terminal' })).toBeVisible();
+    expect(screen.getByText('No sandboxes yet')).toBeVisible();
   });
 
   it('says that tools and sign-ins go before it deletes a sandbox', async () => {

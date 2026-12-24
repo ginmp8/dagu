@@ -203,8 +203,9 @@ func toSandbox(info owner.Info) api.Sandbox {
 	return s
 }
 
-// CheckSandboxHost says what the host lacks to run a sandbox, to a caller
-// who can see the DAGs of a namespace.
+// CheckSandboxHost says what the host lacks to run a sandbox, and whether
+// this Dagu ever runs one there, to a caller who can see the DAGs of a
+// namespace.
 func (a *API) CheckSandboxHost(ctx context.Context, _ api.CheckSandboxHostRequestObject) (api.CheckSandboxHostResponseObject, error) {
 	visible, _, err := a.sandboxNamespaces(ctx)
 	if err != nil {
@@ -213,18 +214,19 @@ func (a *API) CheckSandboxHost(ctx context.Context, _ api.CheckSandboxHostReques
 	if a.NamespacesEnabled() && len(visible) == 0 {
 		return nil, errInsufficientPermissions
 	}
-	missing := []api.SandboxHostNeed{}
+	check := api.SandboxHostCheck{Supported: true, Missing: []api.SandboxHostNeed{}}
 	err = a.sandboxes.Check(ctx)
 	var hostErr *sandbox.HostError
 	switch {
 	case err == nil:
 	case errors.As(err, &hostErr):
+		check.Supported = !hostErr.Unsupported
 		for _, need := range hostErr.Missing {
 			n := api.SandboxHostNeed{What: need.What}
 			if need.Fix != "" {
 				n.Fix = &need.Fix
 			}
-			missing = append(missing, n)
+			check.Missing = append(check.Missing, n)
 		}
 	default:
 		return nil, &Error{
@@ -233,7 +235,7 @@ func (a *API) CheckSandboxHost(ctx context.Context, _ api.CheckSandboxHostReques
 			Message:    "Dagu could not check the host: " + err.Error(),
 		}
 	}
-	return api.CheckSandboxHost200JSONResponse{Missing: missing}, nil
+	return api.CheckSandboxHost200JSONResponse(check), nil
 }
 
 // StopSandbox stops a sandbox and keeps its files.

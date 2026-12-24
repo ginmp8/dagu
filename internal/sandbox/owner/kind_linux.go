@@ -25,7 +25,14 @@ type gvisorKind struct {
 	programs gvisor.Programs
 }
 
+func unsupported() error {
+	return gvisor.Unsupported()
+}
+
 func newKind() (kind, error) {
+	if err := unsupported(); err != nil {
+		return nil, err
+	}
 	programs, err := gvisor.FindPrograms()
 	if err != nil {
 		return nil, err

@@ -183,10 +183,13 @@ func TestSandboxFailsClosed(t *testing.T) {
 // with the programs of sandboxes.
 func unfitHost() string {
 	if goruntime.GOOS == "windows" {
-		return "sandboxes do not run on windows"
+		return unsupportedSystem
 	}
 	return "make sandbox"
 }
+
+// unsupportedSystem is part of what a host says on which no sandbox runs.
+const unsupportedSystem = "Sandboxes do not run on this operating system."
 
 // dagu dry does not look up the commands of sandboxed run steps, nor the CLI
 // of sandboxed harness.run steps, on this host.
@@ -233,7 +236,7 @@ func TestSandboxCheckLacking(t *testing.T) {
 	result := alone.Run("sandbox", "check")
 	result.ExpectExitCode(1)
 	if goruntime.GOOS == "windows" {
-		result.ExpectStderrContains("sandboxes do not run on windows")
+		result.ExpectStderrContains(unsupportedSystem)
 		return
 	}
 	result.ExpectStderrContains("this host cannot start a sandbox:",
