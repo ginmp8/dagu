@@ -650,18 +650,15 @@ func rawLabels(raw any) [][2]string {
 // records it in each of its state directories.
 func registerWorkspaces(ctx context.Context, cfg *config.Config, plan workspacePlan) error {
 	registry := namespaceregistry.New(cfg.Paths.DataDir)
-	fileOwner := fileStateOwners(plan.dags)
 	for _, ws := range plan.workspaces {
-		in := namespace.CreateInput{Name: plan.names[ws], DisplayName: ws, MigratedFrom: ws}
+		// v2's webhook URL of a file name reaches the namespace that gets its
+		// webhook.
+		in := namespace.CreateInput{
+			Name: plan.names[ws], DisplayName: ws, MigratedFrom: ws, MigratedDAGs: migratedDAGs(plan.dags, ws),
+		}
 		for _, dag := range plan.dags {
-			if dag.workspace != ws {
-				continue
-			}
-			in.InPlaceFiles = append(in.InPlaceFiles, dag.path)
-			// v2's webhook URL of the file name reaches the namespace that
-			// gets its webhook.
-			if fileOwner[planKey(dag.fileName)] == ws && !slices.Contains(in.MigratedDAGs, dag.fileName) {
-				in.MigratedDAGs = append(in.MigratedDAGs, dag.fileName)
+			if dag.workspace == ws {
+				in.InPlaceFiles = append(in.InPlaceFiles, dag.path)
 			}
 		}
 		p, err := registry.RegisterMigrated(ctx, in)

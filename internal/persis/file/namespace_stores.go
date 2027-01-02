@@ -600,8 +600,8 @@ func (s *NamespaceSettings) ViewStore() *store.ViewStore {
 	return store.NewViewStore(s.backend.Collection(persis.CollectionViews))
 }
 
-// NotificationStore opens the namespace's notification routes, which send to
-// the server's channels, creating their directories.
+// NotificationStore opens the namespace's notification channels and routes, and
+// the server's notification settings, creating their directories.
 func (s *NamespaceSettings) NotificationStore() (notification.Store, error) {
 	enc, err := s.server.Encryptor()
 	if err != nil {
@@ -609,7 +609,7 @@ func (s *NamespaceSettings) NotificationStore() (notification.Store, error) {
 	}
 	return NewNotificationStore(
 		s.backend.Collection(persis.CollectionNotifications),
-		s.server.backend.Collection(persis.CollectionNotificationChannels),
+		s.server.backend.Collection(persis.CollectionNotificationSettings),
 		enc,
 	)
 }

@@ -380,19 +380,17 @@ func (s *Service) DeleteChannel(ctx context.Context, channelID string) error {
 	if s.store == nil {
 		return notificationmodel.ErrChannelNotFound
 	}
-	if err := s.CheckChannelUnused(ctx, channelID); err != nil {
+	// Settings or routes that cannot be read may name the channel.
+	if err := s.checkChannelUnused(persis.WithStrictReads(ctx), channelID); err != nil {
 		return err
 	}
 	return s.store.DeleteChannel(ctx, channelID)
 }
 
-// CheckChannelUnused returns an error wrapping ErrChannelInUse when a DAG's
+// checkChannelUnused returns an error wrapping ErrChannelInUse when a DAG's
 // notification settings or a route set of the service's store names the
 // channel.
-func (s *Service) CheckChannelUnused(ctx context.Context, channelID string) error {
-	if s.store == nil {
-		return nil
-	}
+func (s *Service) checkChannelUnused(ctx context.Context, channelID string) error {
 	settings, err := s.listSettings(ctx)
 	if err != nil {
 		return err
@@ -788,18 +786,9 @@ func (s *Service) ShouldDeliverNotificationBatch(chatbridge.NotificationBatch) b
 	return true
 }
 
-// SendChannelTest sends a sample failure notification to a saved channel,
-// regardless of its enabled state or configured routes. Of opts, only
-// HideChannelErrors applies.
-func (s *Service) SendChannelTest(ctx context.Context, channelID string, opts ...TestOption) ([]TestResult, error) {
-	var options testOptions
-	for _, opt := range opts {
-		opt(&options)
-	}
-	channel, err := s.GetChannel(ctx, channelID)
-	if err != nil {
-		return nil, err
-	}
+// SendChannelTest sends a sample failure notification to channel, regardless of
+// its enabled state or configured routes.
+func (s *Service) SendChannelTest(ctx context.Context, channel *notificationmodel.Channel) []TestResult {
 	event := chatbridge.NotificationEvent{
 		Type:       eventstore.TypeDAGRunFailed,
 		Status:     testStatus("channel-test", eventstore.TypeDAGRunFailed),
@@ -811,14 +800,14 @@ func (s *Service) SendChannelTest(ctx context.Context, channelID string, opts ..
 		Provider:   channel.Type,
 		Target:     channel.ToTarget(),
 	}}
-	return s.deliverTestTargets(ctx, "", targets, event, options), nil
+	return s.deliverTestTargets(ctx, "", targets, event, testOptions{})
 }
 
 // ErrCommandTestDenied is returned by SendTest, before anything is sent, when
 // DenyCommandChannels is set and the test would run a command channel.
 var ErrCommandTestDenied = errors.New("test send would run a command channel")
 
-// TestOption configures SendTest and SendChannelTest.
+// TestOption configures SendTest.
 type TestOption func(*testOptions)
 
 type testOptions struct {
@@ -831,10 +820,9 @@ func DenyCommandChannels() TestOption {
 	return func(o *testOptions) { o.denyCommand = true }
 }
 
-// HideChannelErrors logs the error of each failed delivery, which can name
-// the destination's URL or the SMTP host, and reports the delivery by the
-// channel's or target's type and name instead, with no part of the cause,
-// since users see no channel's URL or the SMTP host.
+// HideChannelErrors reports each failed delivery by the channel's or target's
+// type and name, with no part of the cause, which can name the host of the
+// destination or of the SMTP server.
 func HideChannelErrors() TestOption {
 	return func(o *testOptions) { o.hideChannelErrors = true }
 }
@@ -877,15 +865,17 @@ func (s *Service) SendTest(ctx context.Context, dagName, targetID string, eventT
 	return s.deliverTestTargets(ctx, dagName, targets, event, options), nil
 }
 
-// hiddenTestError logs err, the failed test delivery to target, and returns
-// the error reported in its place. dagName is empty for a test of a channel
-// itself.
-func (s *Service) hiddenTestError(dagName string, target resolvedTarget, provider notificationmodel.ProviderType, err error) string {
-	s.logger.Warn("Notification test delivery failed",
-		slog.String("dag", dagName),
-		slog.String("target", target.ResultName),
-		slog.String("error", err.Error()),
-	)
+// testErrorCause describes err, a failed test delivery, without the body of a
+// response, which can echo the URL of the request and a token in it.
+func testErrorCause(err error) string {
+	if statusErr, ok := errors.AsType[httpStatusError](err); ok {
+		return httpStatusError{code: statusErr.code}.Error() + "; see the server log"
+	}
+	return err.Error()
+}
+
+// hiddenTestError describes a failed test delivery to target without its cause.
+func hiddenTestError(target resolvedTarget, provider notificationmodel.ProviderType) string {
 	// Only a saved channel's target carries the channel's provider.
 	kind := "target"
 	if target.Provider != "" {
@@ -1009,11 +999,17 @@ func (s *Service) deliverTestTargets(ctx context.Context, dagName string, target
 			Provider:   provider,
 			Delivered:  err == nil,
 		}
-		switch {
-		case err != nil && options.hideChannelErrors:
-			result.Error = s.hiddenTestError(dagName, target, provider, err)
-		case err != nil:
-			result.Error = err.Error()
+		if err != nil {
+			s.logger.Warn("Notification test delivery failed",
+				slog.String("dag", dagName),
+				slog.String("target", target.ResultName),
+				slog.String("error", err.Error()),
+			)
+			if options.hideChannelErrors {
+				result.Error = hiddenTestError(target, provider)
+			} else {
+				result.Error = testErrorCause(err)
+			}
 		}
 		results = append(results, result)
 	}
@@ -1701,7 +1697,8 @@ func (s *Service) doWebhookRequest(req *http.Request) error {
 func (s *Service) deliverRequest(req *http.Request, checkBody func(body string) error) error {
 	resp, err := s.http.Do(req)
 	if err != nil {
-		return temporaryDeliveryError{err: err}
+		// The URL in err can hold a token.
+		return temporaryDeliveryError{err: errors.New("notification request failed: " + netutil.RequestError(err))}
 	}
 	defer func() {
 		_ = resp.Body.Close()
@@ -1719,8 +1716,7 @@ func (s *Service) deliverRequest(req *http.Request, checkBody func(body string) 
 	return nil
 }
 
-// httpStatusError reports a response outside 2xx. Its body can echo the
-// request, so safeDeliveryCause keeps only the status.
+// httpStatusError reports a response outside 2xx, with the start of its body.
 type httpStatusError struct {
 	code int
 	body string

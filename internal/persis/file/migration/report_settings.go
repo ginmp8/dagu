@@ -28,6 +28,7 @@ const (
 	copiedProfile
 	copiedProfileDefault
 	copiedRoutes
+	copiedChannel
 	copiedPolicies
 )
 
@@ -47,15 +48,18 @@ func (s copiedSetting) String() string {
 		return "profile default " + s.name
 	case copiedRoutes:
 		return "notification routes"
+	case copiedChannel:
+		return "notification channel " + s.name
 	default:
 		return "incident policies"
 	}
 }
 
 // copiedSettings returns each global setting of v2 that the migration
-// copies into one of namespaces, with the namespaces that get it, by the rules
-// that the migration of the workspaces' settings follows.
-func copiedSettings(ctx context.Context, cfg *config.Config, namespaces []ReportNamespace) ([]string, error) {
+// copies into one of namespaces, those that plan makes of the workspaces, with
+// the namespaces that get it, by the rules that the migration of the
+// workspaces' settings follows.
+func copiedSettings(ctx context.Context, cfg *config.Config, plan workspacePlan, namespaces []ReportNamespace) ([]string, error) {
 	if len(namespaces) == 0 {
 		return nil, nil
 	}
@@ -86,6 +90,10 @@ func copiedSettings(ctx context.Context, cfg *config.Config, namespaces []Report
 	if err != nil {
 		return nil, err
 	}
+	channels, dagChannels, err := v2Channels(ctx, cfg)
+	if err != nil {
+		return nil, err
+	}
 	policies, err := policySet(ctx, v2.incidents, incident.PolicyScopeGlobal, "", "")
 	if err != nil {
 		return nil, err
@@ -94,7 +102,12 @@ func copiedSettings(ctx context.Context, cfg *config.Config, namespaces []Report
 	copies := make(map[copiedSetting][]string)
 	for _, p := range namespaces {
 		ws := p.DisplayName
-		got := func(setting copiedSetting) { copies[setting] = append(copies[setting], p.Name) }
+		got := func(setting copiedSetting) {
+			// Two channels may have one name.
+			if !slices.Contains(copies[setting], p.Name) {
+				copies[setting] = append(copies[setting], p.Name)
+			}
+		}
 
 		// A global secret that a DAG reads by a ref the workspace has a
 		// secret of stands for the workspace's.
@@ -144,6 +157,20 @@ func copiedSettings(ctx context.Context, cfg *config.Config, namespaces []Report
 		if routes != nil && len(routes.Routes) > 0 && inheritsRoutes(ownRoutes) {
 			got(copiedSetting{kind: copiedRoutes})
 		}
+		var used []string
+		if set := namespaceRouteSet(routes, ownRoutes); set != nil {
+			for _, route := range set.Routes {
+				used = append(used, route.ChannelID)
+			}
+		}
+		for _, dag := range migratedDAGs(plan.dags, ws) {
+			used = append(used, dagChannels[dag]...)
+		}
+		for _, id := range used {
+			if name, ok := channels[id]; ok {
+				got(copiedSetting{kind: copiedChannel, name: name})
+			}
+		}
 		ownPolicies, err := policySet(ctx, v2.incidents, incident.PolicyScopeWorkspace, ws, "")
 		if err != nil {
 			return nil, err
@@ -161,6 +188,28 @@ func copiedSettings(ctx context.Context, cfg *config.Config, namespaces []Report
 		items = append(items, fmt.Sprintf("%s (namespaces %s)", setting, strings.Join(copies[setting], ", ")))
 	}
 	return items, nil
+}
+
+// v2Channels returns the name of each notification channel that v2 keeps, by
+// ID, and the IDs of the channels that the rules of each DAG name, by DAG.
+func v2Channels(ctx context.Context, cfg *config.Config) (names map[string]string, dags map[string][]string, err error) {
+	records, err := listRecords(ctx, persisfile.NewBackend(cfg.Paths).Collection(persis.CollectionNotifications))
+	if err != nil {
+		return nil, nil, err
+	}
+	names, dags = make(map[string]string), make(map[string][]string)
+	for _, rec := range records {
+		var stored storedNotification
+		if err := persis.Decode(rec, &stored); err != nil {
+			continue
+		}
+		if strings.HasPrefix(rec.ID, channelIDPrefix) {
+			names[stored.ID] = stored.Name
+		} else if stored.DAGName != "" {
+			dags[stored.DAGName] = stored.channelIDs()
+		}
+	}
+	return names, dags, nil
 }
 
 // countOwnSettings counts, in each of namespaces, the settings and saved views
@@ -252,11 +301,11 @@ func openV2Settings(cfg *config.Config) (*namespaceSettings, error) {
 	}
 	// Reading a route set or a policy set reads no channel or provider, and
 	// decrypts nothing.
-	channels, err := store.NewNotificationChannelStore(backend.Collection(persis.CollectionNotificationChannels), nil)
+	settings, err := store.NewNotificationSettingsStore(backend.Collection(persis.CollectionNotificationSettings), nil)
 	if err != nil {
 		return nil, err
 	}
-	notifications, err := store.NewNotificationStore(backend.Collection(persis.CollectionNotifications), channels, nil)
+	notifications, err := store.NewNotificationStore(backend.Collection(persis.CollectionNotifications), settings, nil)
 	if err != nil {
 		return nil, err
 	}

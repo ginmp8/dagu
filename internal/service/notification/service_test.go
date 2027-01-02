@@ -429,11 +429,13 @@ func TestService_DeliversLifecycleEvent(t *testing.T) {
 	assert.Equal(t, "ops@example.com", smtpServer.rcptTo.Load())
 }
 
+// An endpoint can echo the path of its URL, which can hold a token, so the
+// error of a test leaves out the body of the response.
 func TestService_SendTestReturnsProviderError(t *testing.T) {
 	t.Parallel()
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "bad target", http.StatusBadRequest)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "Cannot POST "+r.URL.Path, http.StatusNotFound)
 	}))
 	defer server.Close()
 
@@ -446,7 +448,7 @@ func TestService_SendTestReturnsProviderError(t *testing.T) {
 			Type:    notificationmodel.ProviderWebhook,
 			Enabled: true,
 			Webhook: &notificationmodel.WebhookTarget{
-				URL:                 server.URL,
+				URL:                 server.URL + "/secret-token",
 				AllowInsecureHTTP:   true,
 				AllowPrivateNetwork: true,
 			},
@@ -459,8 +461,7 @@ func TestService_SendTestReturnsProviderError(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, results, 1)
 	assert.False(t, results[0].Delivered)
-	assert.Contains(t, results[0].Error, "HTTP 400")
-	assert.Contains(t, results[0].Error, "bad target")
+	assert.Equal(t, "notification endpoint returned HTTP 404; see the server log", results[0].Error)
 }
 
 func TestService_SendTestRejectsSlackURLConfiguredAsGenericWebhook(t *testing.T) {
@@ -1419,6 +1420,36 @@ func TestService_SendTestHideChannelErrors(t *testing.T) {
 			assert.NotContains(t, results[0].Error, token)
 		})
 	}
+}
+
+// Telegram has its bot token in the path of the request URL, so the error of a
+// failed request leaves the URL out.
+func TestService_SendTestErrorLeavesOutToken(t *testing.T) {
+	t.Parallel()
+
+	svc := New(
+		newMemoryStore(mustNormalizeSettings(t, &notificationmodel.Settings{
+			DAGName: "daily-report",
+			Enabled: true,
+			Events:  []eventstore.EventType{eventstore.TypeDAGRunFailed},
+			Targets: []notificationmodel.Target{{
+				ID:       "telegram-1",
+				Type:     notificationmodel.ProviderTelegram,
+				Enabled:  true,
+				Telegram: &notificationmodel.TelegramTarget{BotToken: "123456:secret", ChatID: "12345"},
+			}},
+		})),
+		nil,
+		WithDeliveryRetry(DeliveryRetryConfig{MaxAttempts: 1}),
+		WithHTTPClient(&http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			return nil, &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
+		})}),
+	)
+
+	results, err := svc.SendTest(context.Background(), "daily-report", "", eventstore.TypeDAGRunFailed)
+	require.NoError(t, err)
+	require.Len(t, results, 1)
+	assert.Equal(t, "notification request failed: dial tcp: connection refused", results[0].Error)
 }
 
 func TestService_SendTestEmailRequiresWorkspaceSMTP(t *testing.T) {

@@ -124,8 +124,7 @@ func TestNotificationServiceCommandChannels(t *testing.T) {
 	}, "tester")
 	require.NoError(t, err)
 
-	results, err := service.SendChannelTest(context.Background(), channel.ID)
-	require.NoError(t, err)
+	results := service.SendChannelTest(context.Background(), channel)
 	require.Len(t, results, 1)
 	require.True(t, results[0].Delivered, results[0].Error)
 	body, err := os.ReadFile(outPath)
@@ -151,7 +150,7 @@ func newNotificationTestStore(t *testing.T, cfg *config.Config) notificationmode
 	backend := persisfile.NewBackend(cfg.Paths)
 	store, err := persisfile.NewNotificationStore(
 		backend.Collection(persis.CollectionNotifications),
-		backend.Collection(persis.CollectionNotificationChannels),
+		backend.Collection(persis.CollectionNotificationSettings),
 		encryptor,
 	)
 	require.NoError(t, err)

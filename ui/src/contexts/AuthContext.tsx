@@ -396,24 +396,26 @@ export function useCanManageCommandChannels(): boolean {
 }
 
 /**
- * Reports whether the current user may manage notification channels and
- * rules, which takes a server-wide developer role whatever the workspace
- * grants.
+ * Reports whether the current user may change the notification rules of the
+ * namespace and its DAGs, which takes the developer role.
  */
 export function useCanManageNotifications(): boolean {
-  const { user } = useAuth();
+  const role = useScopedRole();
   const config = useConfig();
   if (config.authMode !== 'builtin') return config.permissions.writeDags;
-  return roleAtLeast(user?.role ?? null, UserRole.developer);
+  return roleAtLeast(role, UserRole.developer);
 }
 
 /**
- * Reports whether the current user may open the notification channels page
- * and change or test a channel. Channels serve every namespace, so only admins
- * change them.
+ * Reports whether the current user may open the notification channels page of
+ * the namespace and change or test its channels, which takes the manager role.
+ * Command channels need more; see useCanManageCommandChannels.
  */
 export function useCanChangeNotificationChannels(): boolean {
-  return useIsAdmin();
+  const role = useScopedRole();
+  const config = useConfig();
+  if (config.authMode !== 'builtin') return true;
+  return roleAtLeast(role, UserRole.manager);
 }
 
 export function useCanViewAuditLogs(): boolean {

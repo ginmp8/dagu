@@ -999,9 +999,9 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                           <Route
                                             path="/notification-channels"
                                             element={
-                                              <AdminElement>
+                                              <ManagerElement namespaceScoped>
                                                 <NotificationChannelsPage />
-                                              </AdminElement>
+                                              </ManagerElement>
                                             }
                                           />
                                           <Route

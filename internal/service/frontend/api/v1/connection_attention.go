@@ -103,7 +103,7 @@ func (a *API) notificationAttention(ctx context.Context, found namespaceAttentio
 	default:
 		return nil
 	}
-	if a.requireChannelManagement(ctx) != nil {
+	if a.requireNotificationSettingsManagement(ctx) != nil {
 		return nil
 	}
 	return &need

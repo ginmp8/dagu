@@ -184,13 +184,13 @@ func TestNamespaceSecretUsesServerKey(t *testing.T) {
 	}
 }
 
-// TestChannelsAreServerWide proves RFC 003 criterion 48 and Spec 102
-// "Settings" for notification channels and settings. Only an admin
-// creates or changes a channel or the SMTP settings. A manager of namespace
-// weather lists the channel through weather by its name and type alone,
-// sees no SMTP host, account, or sender, and names the channel in
-// weather's routes.
-func TestChannelsAreServerWide(t *testing.T) {
+// TestChannelsBelongToNamespace proves RFC 003 criterion 48 and Spec 102
+// "Settings" for notification channels and settings. A manager of namespace
+// weather creates and changes a channel there and names it in weather's routes,
+// while a developer sees its name and type alone. Neither the default
+// namespace nor the SMTP settings, which are server-wide, are the manager's to
+// change, and the manager sees no SMTP host, account, or sender.
+func TestChannelsBelongToNamespace(t *testing.T) {
 	t.Parallel()
 
 	in := newLibraryInstall(t)
@@ -209,23 +209,29 @@ func TestChannelsAreServerWide(t *testing.T) {
 	in.serve(t, auth, func(base string) {
 		admin := login(t, base)
 		manager := createNamespaceAPIKey(t, base, admin, "weather", "manager")
+		developer := createNamespaceAPIKey(t, base, admin, "weather", "developer")
 
 		code, body := post(t, base+"/notification-channels", manager, channel)
+		require.Equal(t, http.StatusNotFound, code, body)
+		code, body = post(t, base+"/notification-channels?namespace=weather", developer, channel)
 		require.Equal(t, http.StatusForbidden, code, body)
-		code, body = post(t, base+"/notification-channels", admin, channel)
+		code, body = post(t, base+"/notification-channels?namespace=weather", manager, channel)
 		require.Equal(t, http.StatusCreated, code, body)
 		var created struct {
 			ID string `json:"id"`
 		}
 		require.NoError(t, json.Unmarshal([]byte(body), &created))
-		code, body = authorized(t, http.MethodPut, base+"/notification-channels/"+created.ID, manager, channel)
-		require.Equal(t, http.StatusForbidden, code, body)
+		code, body = authorized(t, http.MethodPut, base+"/notification-channels/"+created.ID+"?namespace=weather", manager, channel)
+		require.Equal(t, http.StatusOK, code, body)
 		code, body = authorized(t, http.MethodPut, base+"/notification-settings", manager, smtp)
 		require.Equal(t, http.StatusForbidden, code, body)
 		code, body = authorized(t, http.MethodPut, base+"/notification-settings", admin, smtp)
 		require.Equal(t, http.StatusOK, code, body)
 
-		code, body = authorized(t, http.MethodGet, base+"/notification-channels?namespace=weather", manager, "")
+		code, body = authorized(t, http.MethodGet, base+"/notification-channels", admin, "")
+		require.Equal(t, http.StatusOK, code, body)
+		require.NotContains(t, body, created.ID, "the default namespace lists weather's channel")
+		code, body = authorized(t, http.MethodGet, base+"/notification-channels?namespace=weather", developer, "")
 		require.Equal(t, http.StatusOK, code, body)
 		require.Contains(t, body, `"name":"ops-hook"`)
 		require.Contains(t, body, `"type":"webhook"`)

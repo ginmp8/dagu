@@ -720,6 +720,49 @@ describe('App worker screens route', () => {
   });
 });
 
+// A user whose only roles are grants has no server-wide role.
+describe('App notification channels route', () => {
+  it.each([
+    { role: UserRole.developer, opens: false },
+    { role: UserRole.manager, opens: true },
+  ])('opens for a $role of the namespace: $opens', async ({ role, opens }) => {
+    localStorage.setItem(TOKEN_KEY, 'token');
+    vi.mocked(fetch).mockImplementation(async (input) =>
+      Response.json(
+        String(input).endsWith('/auth/me')
+          ? { user: { id: 'u1', username: 'u1' } }
+          : { remoteNodes: [], type: 'object', properties: {} }
+      )
+    );
+    clientGetMock.mockResolvedValue({
+      response: { status: 200 },
+      data: {
+        namespaces: [
+          {
+            name: 'ops',
+            displayName: 'ops',
+            createdAt: '2026-01-01T00:00:00Z',
+            state: NamespaceState.active,
+            role,
+          },
+        ],
+      },
+    });
+
+    renderAt('/notification-channels', makeConfig({ authMode: 'builtin' }));
+
+    if (opens) {
+      expect(
+        await screen.findByRole('heading', { name: 'Notification Channels' })
+      ).toBeVisible();
+    } else {
+      await waitFor(() =>
+        expect(window.location.pathname).not.toBe('/notification-channels')
+      );
+    }
+  });
+});
+
 describe('App in a desktop session', () => {
   afterEach(() => {
     vi.stubGlobal('daguDesktop', undefined);

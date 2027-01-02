@@ -319,6 +319,20 @@ func (a *API) requireExternalServerUpgrade(ctx context.Context) error {
 	return nil
 }
 
+// requireExternalServerNotificationsWrite asks the PDP whether the caller of
+// ctx may change the notifications of the server. It passes a request without
+// a subject; see externalSubject.
+func (a *API) requireExternalServerNotificationsWrite(ctx context.Context) error {
+	subject, ok := a.externalSubject(ctx)
+	if !ok {
+		return nil
+	}
+	if err := a.checkExternal(ctx, subject, extauthz.ActionNotificationsWrite, extauthz.ServerResource()); err != nil {
+		return externalCheckError(err)
+	}
+	return nil
+}
+
 // requireExternalConnectionsWrite asks the PDP whether the caller of ctx may
 // change the connections of the namespace the request addresses. It passes a
 // request without a subject; see externalSubject.

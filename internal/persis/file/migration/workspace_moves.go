@@ -387,6 +387,19 @@ func fileStateOwners(dags []scannedDAG) map[string]string {
 	return owners
 }
 
+// migratedDAGs returns the file name of each DAG of dags whose state by file
+// name the namespace made from workspace ws gets.
+func migratedDAGs(dags []scannedDAG, ws string) []string {
+	owners := fileStateOwners(dags)
+	var names []string
+	for _, dag := range dags {
+		if dag.workspace == ws && owners[planKey(dag.fileName)] == ws && !slices.Contains(names, dag.fileName) {
+			names = append(names, dag.fileName)
+		}
+	}
+	return names
+}
+
 // groupOwners returns, by planKey of the key of each DAG of dags, the
 // workspaces of the DAGs with that key, "" for the default namespace, in the
 // order of dags.

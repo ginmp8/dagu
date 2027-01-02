@@ -80,6 +80,7 @@ import { useRemoteNode } from '@/contexts/RemoteNodeContext';
 import {
   useCanManageCommandChannels,
   useCommandChannelsEnabled,
+  useIsAdmin,
 } from '@/contexts/AuthContext';
 
 type ProviderFieldsProps = {
@@ -1101,6 +1102,7 @@ function ChannelListRow({
 }: {
   channel: DraftChannel;
   // lockedReason explains why the channel cannot be toggled, tested, or edited.
+  // Only an admin deletes such a channel.
   lockedReason?: string;
   onEdit: () => void;
   onDelete: () => void;
@@ -1108,6 +1110,7 @@ function ChannelListRow({
   onTest: NotificationChannelsSectionProps['onTest'];
 }) {
   const { ts } = useI18n();
+  const isAdmin = useIsAdmin();
   const Icon = providerIcon(channel.type);
   const label = deliveryLabel(channel);
   const [pending, setPending] = useState<'toggle' | 'test' | null>(null);
@@ -1221,7 +1224,9 @@ function ChannelListRow({
             <Button
               variant="ghost"
               size="icon"
-              disabled={pending !== null}
+              disabled={
+                pending !== null || (lockedReason !== undefined && !isAdmin)
+              }
               aria-label={ts('Channel actions for {channel}', {
                 channel: label,
               })}

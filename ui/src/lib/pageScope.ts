@@ -25,7 +25,6 @@ const PAGE_SCOPES = {
   '/webhooks': 'namespace',
   '/notifications': 'namespace',
   '/notification-rules': 'namespace',
-  // A tab of Notifications, though every namespace uses the same channels.
   '/notification-channels': 'namespace',
   '/nodes': 'namespace',
 

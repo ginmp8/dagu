@@ -109,7 +109,7 @@ func TestNewNotificationStoreReadsExistingFileLayout(t *testing.T) {
 	require.NoError(t, err)
 	s, err := persisfile.NewNotificationStore(
 		backend.Collection(persis.CollectionNotifications),
-		backend.Collection(persis.CollectionNotificationChannels),
+		backend.Collection(persis.CollectionNotificationSettings),
 		enc,
 	)
 	require.NoError(t, err)
@@ -162,7 +162,7 @@ func TestCollectionStoresPreserveCorruptFileHandling(t *testing.T) {
 	notificationDir := filepath.Join(dataDir, "notifications")
 	notificationStore, err := persisfile.NewNotificationStore(
 		backend.Collection(persis.CollectionNotifications),
-		backend.Collection(persis.CollectionNotificationChannels),
+		backend.Collection(persis.CollectionNotificationSettings),
 		enc,
 	)
 	require.NoError(t, err)

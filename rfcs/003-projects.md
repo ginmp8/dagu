@@ -1,27 +1,29 @@
 # RFC 003: Replace Workspaces with Namespaces
 
 - **Status:** Implemented
-- **Date:** 2026-10-09, revised 2026-10-24, 2026-11-14, 2026-11-23, and
-  2026-12-21
+- **Date:** 2026-10-09, revised 2026-10-24, 2026-11-14, 2026-11-23,
+  2026-12-21, and 2027-01-02
 - **Renamed:** This RFC called namespaces projects until 2026-12-21. Its
   file keeps the old name, which issues and other documents link to.
 - **Affected areas:** `workspace`, `auth`, `spec` (base config), `runtime`
-  (`dag.run` resolution), `secret`, `profile`, notification routes, incident
-  policies, wiki, `audit`, `gitsync`, `persis`, `cmn/crypto`, `cloudreport`,
-  `service/scheduler`, `service/coordinator`, `service/mcp`, `api/v1`,
-  `proto`, `ui`, and `cmn/config`
+  (`dag.run` resolution), `secret`, `profile`, notification channels and
+  routes, incident policies, wiki, `audit`, `gitsync`, `persis`,
+  `cmn/crypto`, `cloudreport`, `service/scheduler`,
+  `service/coordinator`, `service/mcp`, `api/v1`, `proto`, `ui`, and
+  `cmn/config`
 
 ## Summary
 
 Replace workspaces with namespaces in v3.0. A namespace is a directory of DAG
 files with its own runs, logs, base config, secrets, profiles, notification
-routes, incident policies, and wiki. A namespace inherits none of these from
-the server: every setting a workflow runs with belongs to one namespace, the
-default namespace or another. Users, API keys, authentication, and workers
-stay server-wide. A namespace's DAG files live under `paths.namespaces_dir`, and
-its state lives in the server's data directory. One server process serves
-every namespace. Child DAGs that several namespaces call live in a library at
-`paths.alt_dags_dir` and run in the namespace that calls them.
+channels and routes, incident policies, and wiki. A namespace inherits none
+of these from the server: every setting a workflow runs with belongs to one
+namespace, the default namespace or another. Users, API keys, authentication,
+and workers stay server-wide. A namespace's DAG files live under
+`paths.namespaces_dir`, and its state lives in the server's data directory.
+One server process serves every namespace. Child DAGs that several namespaces
+call live in a library at `paths.alt_dags_dir` and run in the namespace that
+calls them.
 
 A namespace's name never changes; its display name can. Each namespace also has
 an ID, so a namespace created again under a deleted one's name is a new
@@ -143,8 +145,8 @@ A namespace has a DAG directory and a state directory.
   when it is recreated.
 - The state directory is `<data_dir>/namespaces/<name>/`. It holds
   everything else the namespace has: `runs/`, `logs/`, `artifacts/`,
-  `settings/` for secrets, profiles, notification routes, and incident
-  policies, and `state/` for the rest of [Scope](#scope). State never
+  `settings/` for secrets, profiles, notification channels and routes, and
+  incident policies, and `state/` for the rest of [Scope](#scope). State never
   lives in a DAG directory, so a checkout stays clean.
 - When `paths.log_dir`, `paths.artifact_dir`, `paths.dag_runs_dir`, or
   `paths.dag_run_work_dir` is set, by `config.yaml`, the environment, or a
@@ -232,8 +234,8 @@ Pages show the display name; commands, API calls, and links use the name.
 
 | Scope | Contents |
 | --- | --- |
-| Server | `config.yaml`, library DAG files (`paths.alt_dags_dir`), business calendars, the namespace registry, v2 webhook URLs that migration kept, users and their grants, API keys, OIDC and proxy authentication, the encryption key, license, upgrade check, Dagu Cloud connection with its report and remote access state, remote nodes, coordinator and worker state (dispatch tasks, leases, active distributed runs, worker heartbeats), service registry, the scheduler lock, pause flag, and restart backoff, audit log, admin logs, notification channels and notification settings, incident providers, queues defined in `config.yaml` and the runs admitted to them |
-| Namespace | DAG files, base config, runs, logs, artifacts, run work directories, git sync settings and clone, process heartbeats, run events, DAG state, suspend flags, DAG settings, pins, views, scheduler state and checkpoints, watch state, slot index, backfills, materializations, agent session cleanups, secrets, profiles, notification routes, incident policies and incidents, wiki, per-DAG webhooks and their public URLs, node inventories ([RFC 012](012-node-inventory.md)), other queues |
+| Server | `config.yaml`, library DAG files (`paths.alt_dags_dir`), business calendars, the namespace registry, v2 webhook URLs that migration kept, users and their grants, API keys, OIDC and proxy authentication, the encryption key, license, upgrade check, Dagu Cloud connection with its report and remote access state, remote nodes, coordinator and worker state (dispatch tasks, leases, active distributed runs, worker heartbeats), service registry, the scheduler lock, pause flag, and restart backoff, audit log, admin logs, notification settings, incident providers, queues defined in `config.yaml` and the runs admitted to them |
+| Namespace | DAG files, base config, runs, logs, artifacts, run work directories, git sync settings and clone, process heartbeats, run events, DAG state, suspend flags, DAG settings, pins, views, scheduler state and checkpoints, watch state, slot index, backfills, materializations, agent session cleanups, secrets, profiles, notification channels and routes, incident policies and incidents, wiki, per-DAG webhooks and their public URLs, node inventories ([RFC 012](012-node-inventory.md)), other queues |
 
 A store added later is per namespace unless it holds identity, authentication,
 licensing, or the state of the processes and workers that serve every
@@ -288,30 +290,31 @@ the library.
 
 ### Settings
 
-A namespace owns its base config, secrets, profiles, notification routes, and
-incident policies, and inherits none of them from the server or from
-another namespace. v2's global entries become the default namespace's. A change
-to one namespace's settings never changes what another namespace's DAGs run
-with.
+A namespace owns its base config, secrets, profiles, notification channels and
+routes, and incident policies, and inherits none of them from the server or
+from another namespace. v2's global entries become the default namespace's. A
+change to one namespace's settings never changes what another namespace's DAGs
+run with.
 
 | Setting | A namespace's DAG uses |
 | --- | --- |
 | Secret | The namespace's secret of that name |
 | Profile | The namespace's defaults, then the selected profile: the run's, else its DAG's default, else the namespace's default, which migration takes from the workspace's. A profile named by a run resolves in the namespace |
-| Notification routes | The namespace's routes, which send to server-wide channels |
+| Notification routes | The namespace's routes, which send to the namespace's channels |
 | Incident policies | The DAG's policy, then the namespace's, the DAG's inheriting the namespace's as in v2 |
 
 - A credential that every namespace uses belongs in a secret provider
   ([spec 069](../specs/069-secrets-providers.md)), which each namespace's DAGs
   reference. Rotating it there reaches every namespace at once.
 - Other settings that several namespaces share are set in each of them.
-- Notification channels and notification settings, such as SMTP, stay
-  server-wide, and only admins change them, since a channel can run a
-  command on the server. A namespace's routes name channels, and its users
-  see a channel's name and type, never its URL or secret.
-- Incident providers, such as PagerDuty, stay server-wide in the same way.
-  A namespace's incident policies name providers, and its users see a
-  provider's name and type, never its credentials.
+- A namespace's managers change its notification channels, as they change
+  its secrets, and its developers see a channel's name and type, never its
+  URL or secret. A channel that runs a command runs it on the server, so
+  only admins create, change, test, or delete one.
+- Notification settings, such as SMTP, and incident providers, such as
+  PagerDuty, stay server-wide, and only admins change them. A namespace's
+  incident policies name providers, and its users see a provider's name and
+  type, never its credentials.
 - Editing a namespace's settings needs the role in that namespace that editing
   a workspace's needs in v2. A server-wide role covers the default namespace,
   so whoever edits global entries on v2 edits the default namespace's.
@@ -752,7 +755,8 @@ or a copy of one, before the upgrade.
 | Secrets and profile entries of `X` | Namespace `X`'s secrets and profiles, still encrypted with the server's key |
 | Notification routes and incident policies of `X` | Namespace `X`'s routes and policies |
 | Global secrets, profiles, profile defaults, notification routes, and incident policies | The default namespace's. Namespace `X` also gets a copy of each one it inherited on v2: every global secret, profile, and profile default, the global routes when `X`'s route set has `inheritGlobal`, and the global policies when `X`'s policy set has `inheritParent`. An entry of `X`'s own with the same name stays as it is. Both flags are then dropped |
-| Notification channels, notification settings, and incident providers | Stay server-wide, as on v2 |
+| Notification channels | The default namespace's. Namespace `X` also gets a copy, with the same ID, of each one that its routes or those of its DAGs name, also routes that are off |
+| Notification settings and incident providers | Stay server-wide, as on v2 |
 | Per-DAG wiki directory `<wiki>/X/<dag>`, pages under `<wiki>/X/` | Namespace `X`'s wiki, read and written where it is |
 | User or API key with roles in `X` | Grants on namespace `X` |
 | User or API key with `workspace_access.all: false` | No server-wide role, and `viewer` on the default namespace, which keeps v2 read access to unlabelled DAGs |
@@ -1065,8 +1069,8 @@ Criteria 23 and 24 apply from the release that ships the feature.
 18. Every namespace's secrets decrypt with the server's key, and no namespace
     directory holds a key of its own.
 19. A namespace DAG uses only its namespace's base config, secrets, profiles,
-    notification routes, and incident policies. Changing one namespace's
-    settings leaves every other namespace's DAGs as they were.
+    notification channels and routes, and incident policies. Changing one
+    namespace's settings leaves every other namespace's DAGs as they were.
 20. A display name takes any text up to 200 characters, and changing it
     moves nothing.
 21. A user who is not an admin and can see one namespace sees no namespace
@@ -1147,10 +1151,12 @@ Criteria 23 and 24 apply from the release that ships the feature.
     systems, the server warns at startup and on the namespaces page.
 47. `dagu test` with no argument inside a namespace's DAG directory runs
     that namespace's test files and no other namespace's.
-48. Notification channels, notification settings, and incident providers
-    are server-wide, and only admins change them. A namespace's routes name
-    channels and its policies name providers, and no namespace user sees a
-    channel's URL or secret or a provider's credentials.
+48. Notification settings and incident providers are server-wide, and only
+    admins change them. A namespace's policies name providers, and no
+    namespace user sees a provider's credentials. A namespace's notification
+    channels are its own, and no other namespace lists them. Its managers
+    change them, except a channel that runs a command, which only admins
+    change.
 49. A namespace created or deleted through one process reaches every other
     server, scheduler, and coordinator process without a restart, also
     on NFS. Delete removes nothing while a process still
@@ -1221,9 +1227,10 @@ Criteria 23 and 24 apply from the release that ships the feature.
   on another file system could not move and needed a second path anyway,
   and `git_sync` needed a list of paths to leave out. Every file running
   in place is one path, and the operator moves files when ready.
-- **Notification channels per namespace.** A channel can run a command on
-  the server, so only an admin can own one. v2 and Dagu Cloud keep
-  channels in one place, and migration then has nothing to copy.
+- **Notification channels on the server.** Earlier revisions of this RFC.
+  A team could not send its alerts anywhere without an admin, and the
+  developers of every namespace saw the names of all channels. Few channels
+  run a command on the server, and admins alone change those.
 - **Matching namespaces across servers by name.** A guess: two servers may
   use one name for unrelated work, and macOS and Windows ignore the case
   that Linux keeps.

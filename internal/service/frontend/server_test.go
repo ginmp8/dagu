@@ -1066,7 +1066,7 @@ func newNotificationStores(t *testing.T, newLease func() chatbridge.Lease) Store
 	backend := persisfile.NewBackend(config.PathsConfig{DataDir: dataDir})
 	notifications, err := persisfile.NewNotificationStore(
 		backend.Collection(persis.CollectionNotifications),
-		backend.Collection(persis.CollectionNotificationChannels),
+		backend.Collection(persis.CollectionNotificationSettings),
 		encryptor,
 	)
 	require.NoError(t, err)

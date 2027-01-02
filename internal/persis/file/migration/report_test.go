@@ -98,9 +98,9 @@ func TestPreviewChangesNothing(t *testing.T) {
 // The preview lists each global setting that a workspace's namespace gets a
 // copy of: each global secret but one whose ref the workspace has a secret
 // of, each named profile, each global profile default but one of a key the
-// workspace's defaults set, and the global routes and policies of a
-// workspace whose own set inherited them. It reads the settings without
-// writing.
+// workspace's defaults set, the global routes and policies of a workspace
+// whose own set inherited them, and each channel that the workspace's rules or
+// those of its DAGs name. It reads the settings without writing.
 func TestPreviewListsCopiedSettings(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -129,6 +129,11 @@ func TestPreviewListsCopiedSettings(t *testing.T) {
 	require.NoError(t, v2.profiles.Create(ctx, billingDefaults))
 
 	route := notification.Route{ID: "r", ChannelID: "slack", Enabled: true}
+	putChannel(t, v2.notifications, "slack", "On call", "on-call")
+	putChannel(t, v2.notifications, "sms", "Finance", "finance")
+	putChannel(t, v2.notifications, "pager", "Unused", "unused")
+	putDAGRule(t, v2.notifications, "invoices", "sms", false)
+	putDAGRule(t, v2.notifications, "cleanup", "pager", true)
 	require.NoError(t, v2.notifications.SaveRouteSet(ctx, &notification.RouteSet{
 		ID: "g", Scope: notification.RouteScopeGlobal, Enabled: true, Routes: []notification.Route{route},
 	}))
@@ -157,6 +162,8 @@ func TestPreviewListsCopiedSettings(t *testing.T) {
 		"profile default REGION (namespaces billing, con-2)",
 		"profile default TIER (namespaces con-2)",
 		"notification routes (namespaces billing)",
+		"notification channel Finance (namespaces billing)",
+		"notification channel On call (namespaces billing, con-2)",
 		"incident policies (namespaces billing, con-2)",
 	}, report.Attention[i].Items)
 }

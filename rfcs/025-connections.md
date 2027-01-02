@@ -317,7 +317,7 @@ migration below moves them.
   project, since the token acts as the client itself. The secret stays in
   the app, so projects that each hold such a connection share one secret,
   and rotating it is one update.
-- **OAuth apps stay server-wide and admin-only,** as notification channels
+- **OAuth apps stay server-wide and admin-only,** as incident providers
   do. A connection uses an app an admin registered. Registering a client is
   a one-time task, and consent stays with each connection's owner. A
   manager who finds no fitting app is shown what to ask an admin for: the
@@ -1264,7 +1264,7 @@ belongs to that connection alone: it is created and deleted with it, and no
 other connection may use it.
 
 Connections follow the secret store, where managers manage a project's
-secrets (Spec 102). OAuth apps follow notification channels, which stay
+secrets (Spec 102). OAuth apps follow incident providers, which stay
 server-wide and admin-only under RFC 003. The notification connection
 follows the notification settings.
 

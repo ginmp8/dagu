@@ -14,8 +14,10 @@ import {
   TOKEN_KEY,
   useAuth,
   useCanAccessGitSync,
+  useCanChangeNotificationChannels,
   useCanExecute,
   useCanManageAPIKeys,
+  useCanManageNotifications,
   useCanManageViews,
   useCanManageWebhooks,
   useCanTestNodes,
@@ -401,6 +403,30 @@ describe('namespace-scoped permission hooks', () => {
       await waitFor(() => expect(result.current.user).not.toBeNull());
       expect(result.current.read).toBe(true);
       expect(result.current.write).toBe(write);
+    }
+  );
+
+  // The namespace owns its notification rules and channels, and a role in
+  // another one does not count.
+  it.each([
+    { namespaceRole: UserRole.manager, rules: true, channels: true },
+    { namespaceRole: UserRole.developer, rules: true, channels: false },
+    { namespaceRole: UserRole.viewer, rules: false, channels: false },
+  ])(
+    'let a $namespaceRole grant change rules: $rules, and channels: $channels',
+    async ({ namespaceRole, rules, channels }) => {
+      const { result } = renderInNamespace(
+        { id: 'user-1', username: 'manager', role: UserRole.manager },
+        namespaceRole,
+        () => ({
+          rules: useCanManageNotifications(),
+          channels: useCanChangeNotificationChannels(),
+        })
+      );
+
+      await waitFor(() => expect(result.current.user).not.toBeNull());
+      expect(result.current.rules).toBe(rules);
+      expect(result.current.channels).toBe(channels);
     }
   );
 

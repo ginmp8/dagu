@@ -28,7 +28,6 @@ const CONNECTION_PAGE = /^\/connections\/([^/]+)\/?$/;
 const RUN_PAGE = /^\/(dag-runs\/[^/]+\/[^/]+|backfills\/[^/]+)/;
 const VIEW_PAGE = /^\/views\/[^/]/;
 const SANDBOX_PAGE = /^\/sandboxes\/[^/]/i;
-const CHANNELS_PAGE = /^\/notification-channels\/?$/i;
 
 function decoded(segment: string): string {
   try {
@@ -157,9 +156,6 @@ async function matchingPage(
   }
   // A page that is the same in every namespace would look as if nothing was
   // switched.
-  if (CHANNELS_PAGE.test(pathname)) {
-    return '/notification-rules';
-  }
   if (isServerPage(pathname)) {
     return '/';
   }

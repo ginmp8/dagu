@@ -433,6 +433,14 @@ describe('NamespaceSelector', () => {
     );
   });
 
+  it('stays on the notification channels', async () => {
+    const { selectNamespace } = renderSelector('/notification-channels');
+    await choose('Infrastructure Team');
+
+    await waitFor(() => expect(selectNamespace).toHaveBeenCalledWith('infra'));
+    expect(location()).toBe('/notification-channels');
+  });
+
   // A sandbox belongs to one namespace, also one that was deleted, and another
   // can have one of the same name.
   it.each([
@@ -456,13 +464,10 @@ describe('NamespaceSelector', () => {
   });
 
   // These pages are the same in every namespace, so staying on one would look
-  // as if nothing was switched. The rules beside the channels are those of
-  // the namespace.
+  // as if nothing was switched.
   it.each([
     ['/calendars/jp', '/'],
     ['/license', '/'],
-    ['/notification-channels', '/notification-rules'],
-    ['/Notification-Channels/', '/notification-rules'],
   ])('leads from %s of the server to %s', async (page, next) => {
     const { selectNamespace } = renderSelector(page);
     await choose('Infrastructure Team');

@@ -33,11 +33,14 @@ import (
 	"github.com/dagucloud/dagu/v3/internal/connection/identity/probe"
 	"github.com/dagucloud/dagu/v3/internal/ir"
 	"github.com/dagucloud/dagu/v3/internal/namespace"
+	"github.com/dagucloud/dagu/v3/internal/notification"
+	persisfile "github.com/dagucloud/dagu/v3/internal/persis/file"
 	"github.com/dagucloud/dagu/v3/internal/persis/file/namespaceregistry"
 	"github.com/dagucloud/dagu/v3/internal/runtime"
 	frontendauth "github.com/dagucloud/dagu/v3/internal/service/frontend/auth"
 	"github.com/dagucloud/dagu/v3/internal/service/frontend/extauthz"
 	"github.com/dagucloud/dagu/v3/internal/service/namespaceaccess"
+	notificationservice "github.com/dagucloud/dagu/v3/internal/service/notification"
 	"github.com/dagucloud/dagu/v3/internal/testutil"
 	"github.com/go-chi/chi/v5"
 	"github.com/golang-jwt/jwt/v5"
@@ -775,6 +778,63 @@ func TestExternalLibraryWrite(t *testing.T) {
 	require.Equal(t, []string{
 		"alice workflows.write library_workflow:report",
 		"bob workflows.write library_workflow:report",
+	}, env.pdp.questions())
+}
+
+// A command channel runs on the server, so changing one, or testing one through
+// a DAG, needs a grant on the server, not only on the namespace or the DAG that
+// the request addresses.
+func TestExternalCommandChannel(t *testing.T) {
+	t.Parallel()
+	env := newExternalTestEnv(t, "alice notifications.write server:dagu")
+	dags := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dags, "report.yaml"), []byte("steps:\n  - run: echo report\n"), 0o600))
+	env.api.dagRepository = testutil.NewFileDAGRepository(dags)
+	cfg := &config.Config{Paths: config.PathsConfig{DataDir: t.TempDir()}}
+	settings, err := persisfile.NewNamespaceSettings(cfg, persisfile.NewServerStores(cfg), namespace.DefaultName)
+	require.NoError(t, err)
+	store, err := settings.NotificationStore()
+	require.NoError(t, err)
+	service := notificationservice.New(store, nil, notificationservice.WithCommandChannels(nil, nil))
+	env.api.notificationService = service
+
+	save := func(channel notification.Channel) string {
+		saved, err := service.SaveChannel(t.Context(), &channel, "admin")
+		require.NoError(t, err)
+		return saved.ID
+	}
+	slack := save(notification.Channel{
+		Name: "slack", Type: notification.ProviderSlack, Enabled: true,
+		Slack: &notification.SlackTarget{WebhookURL: "https://hooks.slack.com/services/T/B/x"},
+	})
+	command := save(notification.Channel{
+		Name: "command", Type: notification.ProviderCommand, Enabled: true,
+		Command: &notification.CommandTarget{Command: "exit 0"},
+	})
+	rules, err := notification.NewSettings("report", "admin")
+	require.NoError(t, err)
+	rules.Subscriptions = []notification.Subscription{{ID: "rule", ChannelID: command, Enabled: true}}
+	require.NoError(t, store.Save(t.Context(), rules))
+
+	testDAG := func(sub string) error {
+		_, err := env.api.TestDAGNotifications(asSubject(sub), generatedapi.TestDAGNotificationsRequestObject{FileName: "report"})
+		return err
+	}
+	remove := func(sub, id string) error {
+		_, err := env.api.DeleteNotificationChannel(asSubject(sub), generatedapi.DeleteNotificationChannelRequestObject{ChannelId: id})
+		return err
+	}
+	require.Equal(t, errExternalDenied, testDAG("bob"))
+	require.NoError(t, testDAG("alice"))
+	require.NoError(t, store.DeleteByDAGName(t.Context(), "report"))
+	require.NoError(t, remove("bob", slack))
+	require.Equal(t, errExternalDenied, remove("bob", command))
+	require.NoError(t, remove("alice", command))
+	require.Equal(t, []string{
+		"bob notifications.write server:dagu",
+		"alice notifications.write server:dagu",
+		"bob notifications.write server:dagu",
+		"alice notifications.write server:dagu",
 	}, env.pdp.questions())
 }
 

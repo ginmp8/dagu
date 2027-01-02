@@ -73,7 +73,7 @@ func notificationSettingsSummary(settings api.NotificationWorkspaceSettings) api
 }
 
 func (a *API) UpdateNotificationSettings(ctx context.Context, request api.UpdateNotificationSettingsRequestObject) (api.UpdateNotificationSettingsResponseObject, error) {
-	if err := a.requireChannelManagement(ctx); err != nil {
+	if err := a.requireNotificationSettingsManagement(ctx); err != nil {
 		return nil, err
 	}
 	if request.Body == nil {
@@ -156,7 +156,7 @@ func (a *API) ListNotificationChannels(ctx context.Context, _ api.ListNotificati
 		return nil, err
 	}
 	out := toAPINotificationChannels(channels)
-	if !a.deliveryDetailsVisible(ctx) {
+	if !a.channelDetailsVisible(ctx) {
 		for i := range out {
 			out[i] = notificationChannelSummary(out[i])
 		}
@@ -206,7 +206,7 @@ func (a *API) GetNotificationChannel(ctx context.Context, request api.GetNotific
 		return nil, err
 	}
 	out := toAPINotificationChannel(channel)
-	if !a.deliveryDetailsVisible(ctx) {
+	if !a.channelDetailsVisible(ctx) {
 		out = notificationChannelSummary(out)
 	}
 	return api.GetNotificationChannel200JSONResponse(out), nil
@@ -224,11 +224,18 @@ func (a *API) UpdateNotificationChannel(ctx context.Context, request api.UpdateN
 			return nil, err
 		}
 	}
-	if _, err := a.notificationService.GetChannel(ctx, request.ChannelId); err != nil {
+	existing, err := a.notificationService.GetChannel(ctx, request.ChannelId)
+	if err != nil {
 		if errors.Is(err, notificationmodel.ErrChannelNotFound) {
 			return nil, notificationNotFound(err.Error())
 		}
 		return nil, err
+	}
+
+	if existing.Type == notificationmodel.ProviderCommand {
+		if err := a.requireCommandChannelAdmin(ctx); err != nil {
+			return nil, err
+		}
 	}
 
 	channel := notificationChannelFromRequest(request.ChannelId, *request.Body)
@@ -255,16 +262,17 @@ func (a *API) DeleteNotificationChannel(ctx context.Context, request api.DeleteN
 	if err := a.requireChannelManagement(ctx); err != nil {
 		return nil, err
 	}
-	err := a.checkNamespaces(ctx, notificationmodel.ErrChannelInUse, func(ctx context.Context, target *API) error {
-		if target.notificationService == nil {
-			return errNamespaceSettingsUnreadable
-		}
-		return target.notificationService.CheckChannelUnused(ctx, request.ChannelId)
-	})
-	if err == nil {
-		err = a.notificationService.DeleteChannel(ctx, request.ChannelId)
+	channel, err := a.notificationService.GetChannel(ctx, request.ChannelId)
+	if errors.Is(err, notificationmodel.ErrChannelNotFound) {
+		return nil, notificationNotFound(err.Error())
 	}
-	if err != nil {
+	// A channel that cannot be read may be a command channel.
+	if err != nil || channel.Type == notificationmodel.ProviderCommand {
+		if err := a.requireCommandChannelAdmin(ctx); err != nil {
+			return nil, err
+		}
+	}
+	if err := a.notificationService.DeleteChannel(ctx, request.ChannelId); err != nil {
 		switch {
 		case errors.Is(err, notificationmodel.ErrChannelNotFound):
 			return nil, notificationNotFound(err.Error())
@@ -382,7 +390,7 @@ func (a *API) TestDAGNotifications(ctx context.Context, request api.TestDAGNotif
 	if commandErr != nil {
 		opts = append(opts, notificationservice.DenyCommandChannels())
 	}
-	if !a.deliveryErrorsVisible(ctx) {
+	if !a.channelDetailsVisible(ctx) {
 		opts = append(opts, notificationservice.HideChannelErrors())
 	}
 	results, err := a.notificationService.SendTest(ctx, request.FileName, targetID, eventType, opts...)
@@ -430,17 +438,7 @@ func (a *API) TestNotificationChannel(ctx context.Context, request api.TestNotif
 			return nil, err
 		}
 	}
-	var opts []notificationservice.TestOption
-	if !a.deliveryErrorsVisible(ctx) {
-		opts = append(opts, notificationservice.HideChannelErrors())
-	}
-	results, err := a.notificationService.SendChannelTest(ctx, request.ChannelId, opts...)
-	if err != nil {
-		if errors.Is(err, notificationmodel.ErrChannelNotFound) {
-			return nil, notificationNotFound(err.Error())
-		}
-		return nil, err
-	}
+	results := a.notificationService.SendChannelTest(ctx, channel)
 	a.logAudit(ctx, audit.CategoryNotification, "notification_test_send", map[string]any{
 		"channel_id": request.ChannelId,
 	})
@@ -456,25 +454,41 @@ func (a *API) requireNotificationManagement(ctx context.Context) error {
 	return a.requireDeveloperInScope(ctx)
 }
 
-// requireChannelManagement guards changing a notification channel or the
-// notification settings. Both are server-wide, and only admins change them.
+// requireChannelManagement guards changing or testing a notification channel
+// of the namespace that the request addresses.
 func (a *API) requireChannelManagement(ctx context.Context) error {
+	if err := a.requireNotificationManagement(ctx); err != nil {
+		return err
+	}
+	return a.requireManagerInScope(ctx)
+}
+
+// requireNotificationSettingsManagement guards changing the notification
+// settings. They are server-wide, and only admins change them.
+func (a *API) requireNotificationSettingsManagement(ctx context.Context) error {
 	if err := a.requireNotificationManagement(ctx); err != nil {
 		return err
 	}
 	return a.requireAdmin(ctx)
 }
 
-// deliveryDetailsVisible reports whether the caller sees how a notification
-// channel or an incident provider delivers. Only admins do; other users see
-// its name and type.
+// channelDetailsVisible reports whether the caller sees how a notification
+// channel delivers, and the error of a failed test send to it, which can name
+// the host. Only managers do; other users see the channel's name and type.
+func (a *API) channelDetailsVisible(ctx context.Context) bool {
+	return a.requireManagerInScope(ctx) == nil
+}
+
+// deliveryDetailsVisible reports whether the caller sees how the notification
+// settings or an incident provider deliver. Only admins do; other users see a
+// provider's name and type.
 func (a *API) deliveryDetailsVisible(ctx context.Context) bool {
 	return a.requireAdmin(ctx) == nil
 }
 
 // deliveryErrorsVisible reports whether the caller sees the error of a failed
-// test send to a saved channel or an incident provider. Only admins do, since
-// the error can name the channel's or the provider's URL.
+// test send to an incident provider. Only admins do, since the error can name
+// the provider's URL.
 func (a *API) deliveryErrorsVisible(ctx context.Context) bool {
 	return a.requireAdmin(ctx) == nil
 }
@@ -482,16 +496,26 @@ func (a *API) deliveryErrorsVisible(ctx context.Context) bool {
 // requireCommandChannelAccess guards saving or test-sending a command channel,
 // which runs a shell command on the server.
 func (a *API) requireCommandChannelAccess(ctx context.Context) error {
-	if err := a.requireAdmin(ctx); err != nil {
-		if errors.Is(err, errInsufficientPermissions) {
-			return errCommandChannelsAdminOnly
-		}
+	if err := a.requireCommandChannelAdmin(ctx); err != nil {
 		return err
 	}
 	if !a.notificationService.CommandChannelsEnabled() {
 		return errCommandChannelsDisabled
 	}
 	return nil
+}
+
+// requireCommandChannelAdmin guards changing a saved command channel. The
+// command runs on the server, so an external policy has to allow the change
+// there, not only in the namespace.
+func (a *API) requireCommandChannelAdmin(ctx context.Context) error {
+	if err := a.requireAdmin(ctx); err != nil {
+		if errors.Is(err, errInsufficientPermissions) {
+			return errCommandChannelsAdminOnly
+		}
+		return err
+	}
+	return a.requireExternalServerNotificationsWrite(ctx)
 }
 
 func (a *API) ensureDAGExists(ctx context.Context, dagName string) error {

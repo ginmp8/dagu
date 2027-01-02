@@ -17,55 +17,55 @@ import (
 )
 
 var (
-	_ notification.Store        = (*NotificationStore)(nil)
-	_ notification.ChannelStore = (*NotificationChannelStore)(nil)
+	_ notification.Store                  = (*NotificationStore)(nil)
+	_ notification.WorkspaceSettingsStore = (*NotificationSettingsStore)(nil)
 )
 
 const notificationGlobalRouteSetID = "routes/global"
 
-// NotificationStore persists a namespace's DAG routes and route sets in a
-// collection, and reaches the server-wide channels and notification settings
-// through a notification.ChannelStore.
+// NotificationStore persists a namespace's channels, DAG routes, and route sets
+// in a collection, and reaches the server-wide notification settings through a
+// notification.WorkspaceSettingsStore.
 type NotificationStore struct {
 	recordHelper
 	notificationCodec
-	channels notification.ChannelStore
+	settings notification.WorkspaceSettingsStore
 }
 
-// NewNotificationStore creates a notification store that keeps routes in col
-// and reaches channels and notification settings through channels.
+// NewNotificationStore creates a notification store that keeps channels and
+// routes in col and reaches the notification settings through settings.
 func NewNotificationStore(
 	col persis.Collection,
-	channels notification.ChannelStore,
+	settings notification.WorkspaceSettingsStore,
 	enc *crypto.Encryptor,
 ) (*NotificationStore, error) {
 	if col == nil {
 		return nil, errors.New("notification store: collection cannot be nil")
 	}
-	if channels == nil {
-		return nil, errors.New("notification store: channel store cannot be nil")
+	if settings == nil {
+		return nil, errors.New("notification store: settings store cannot be nil")
 	}
 	return &NotificationStore{
 		recordHelper:      recordHelper{col: col, name: "notification store"},
 		notificationCodec: notificationCodec{encryptor: enc},
-		channels:          channels,
+		settings:          settings,
 	}, nil
 }
 
-// NotificationChannelStore persists the notification channels and
-// notification settings that every namespace shares in a collection.
-type NotificationChannelStore struct {
+// NotificationSettingsStore persists the notification settings that every
+// namespace shares in a collection.
+type NotificationSettingsStore struct {
 	recordHelper
 	notificationCodec
 }
 
-// NewNotificationChannelStore creates a notification channel store backed by
+// NewNotificationSettingsStore creates a notification settings store backed by
 // col.
-func NewNotificationChannelStore(col persis.Collection, enc *crypto.Encryptor) (*NotificationChannelStore, error) {
+func NewNotificationSettingsStore(col persis.Collection, enc *crypto.Encryptor) (*NotificationSettingsStore, error) {
 	if col == nil {
-		return nil, errors.New("notification store: channel collection cannot be nil")
+		return nil, errors.New("notification store: settings collection cannot be nil")
 	}
-	return &NotificationChannelStore{
+	return &NotificationSettingsStore{
 		recordHelper:      recordHelper{col: col, name: "notification store"},
 		notificationCodec: notificationCodec{encryptor: enc},
 	}, nil
@@ -122,7 +122,7 @@ func (s *NotificationStore) DeleteByDAGName(ctx context.Context, dagName string)
 	return s.delete(ctx, notificationSettingsID(dagName), notification.ErrSettingsNotFound, "settings")
 }
 
-func (s *NotificationChannelStore) SaveChannel(ctx context.Context, channel *notification.Channel) error {
+func (s *NotificationStore) SaveChannel(ctx context.Context, channel *notification.Channel) error {
 	if channel == nil {
 		return errors.New("notification store: channel cannot be nil")
 	}
@@ -136,7 +136,7 @@ func (s *NotificationChannelStore) SaveChannel(ctx context.Context, channel *not
 	return s.put(ctx, notificationChannelID(channel.ID), stored)
 }
 
-func (s *NotificationChannelStore) GetChannel(ctx context.Context, channelID string) (*notification.Channel, error) {
+func (s *NotificationStore) GetChannel(ctx context.Context, channelID string) (*notification.Channel, error) {
 	if channelID == "" {
 		return nil, notification.ErrChannelNotFound
 	}
@@ -147,7 +147,7 @@ func (s *NotificationChannelStore) GetChannel(ctx context.Context, channelID str
 	return s.channelFromRecord(rec)
 }
 
-func (s *NotificationChannelStore) ListChannels(ctx context.Context) ([]*notification.Channel, error) {
+func (s *NotificationStore) ListChannels(ctx context.Context) ([]*notification.Channel, error) {
 	recs, err := s.listTolerant(ctx, "channels/", "channel")
 	if err != nil {
 		return nil, fmt.Errorf("notification store: list channels: %w", err)
@@ -164,14 +164,14 @@ func (s *NotificationChannelStore) ListChannels(ctx context.Context) ([]*notific
 	return result, nil
 }
 
-func (s *NotificationChannelStore) DeleteChannel(ctx context.Context, channelID string) error {
+func (s *NotificationStore) DeleteChannel(ctx context.Context, channelID string) error {
 	if channelID == "" {
 		return notification.ErrChannelNotFound
 	}
 	return s.delete(ctx, notificationChannelID(channelID), notification.ErrChannelNotFound, "channel")
 }
 
-func (s *NotificationChannelStore) SaveWorkspaceSettings(ctx context.Context, settings *notification.WorkspaceSettings) error {
+func (s *NotificationSettingsStore) SaveWorkspaceSettings(ctx context.Context, settings *notification.WorkspaceSettings) error {
 	if settings == nil {
 		return errors.New("notification store: workspace settings cannot be nil")
 	}
@@ -182,7 +182,7 @@ func (s *NotificationChannelStore) SaveWorkspaceSettings(ctx context.Context, se
 	return s.put(ctx, "workspace", stored)
 }
 
-func (s *NotificationChannelStore) GetWorkspaceSettings(ctx context.Context) (*notification.WorkspaceSettings, error) {
+func (s *NotificationSettingsStore) GetWorkspaceSettings(ctx context.Context) (*notification.WorkspaceSettings, error) {
 	rec, err := s.col.Get(ctx, "workspace")
 	if errors.Is(err, persis.ErrNotFound) {
 		return &notification.WorkspaceSettings{}, nil
@@ -263,27 +263,11 @@ func (s *NotificationStore) DeleteRouteSet(ctx context.Context, scope notificati
 }
 
 func (s *NotificationStore) SaveWorkspaceSettings(ctx context.Context, settings *notification.WorkspaceSettings) error {
-	return s.channels.SaveWorkspaceSettings(ctx, settings)
+	return s.settings.SaveWorkspaceSettings(ctx, settings)
 }
 
 func (s *NotificationStore) GetWorkspaceSettings(ctx context.Context) (*notification.WorkspaceSettings, error) {
-	return s.channels.GetWorkspaceSettings(ctx)
-}
-
-func (s *NotificationStore) SaveChannel(ctx context.Context, channel *notification.Channel) error {
-	return s.channels.SaveChannel(ctx, channel)
-}
-
-func (s *NotificationStore) GetChannel(ctx context.Context, channelID string) (*notification.Channel, error) {
-	return s.channels.GetChannel(ctx, channelID)
-}
-
-func (s *NotificationStore) ListChannels(ctx context.Context) ([]*notification.Channel, error) {
-	return s.channels.ListChannels(ctx)
-}
-
-func (s *NotificationStore) DeleteChannel(ctx context.Context, channelID string) error {
-	return s.channels.DeleteChannel(ctx, channelID)
+	return s.settings.GetWorkspaceSettings(ctx)
 }
 
 func notificationSettingsID(dagName string) string {

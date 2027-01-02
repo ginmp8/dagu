@@ -340,7 +340,7 @@ func buildReport(ctx context.Context, cfg *config.Config, runs AttentionGroup) (
 		return nil, err
 	}
 	add(attentionCopiedBaseConfig, copiedBaseConfigTitle, copiedBaseConfigAction, baseConfigs)
-	copied, err := copiedSettings(ctx, cfg, report.Namespaces)
+	copied, err := copiedSettings(ctx, cfg, plan, report.Namespaces)
 	if err != nil {
 		return nil, err
 	}

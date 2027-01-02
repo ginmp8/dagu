@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -307,36 +308,85 @@ func webhookDAGNames(t *testing.T, server test.Server, token, path string) []str
 	return names
 }
 
-// A channel that only another namespace's routes name cannot be deleted, and
-// a developer of that namespace sees the channels its routes can name, without
-// their delivery details (Spec 102 "Settings").
-func TestNamespaceParam_ChannelsUsedByNamespace(t *testing.T) {
+// A notification channel belongs to one namespace, whose managers change,
+// test, and delete it and see what an admin sees. A developer sees its name
+// and type. It is unknown in every other namespace, the default one included
+// (Spec 102 "Settings").
+func TestNamespaceParam_ChannelsStayInNamespace(t *testing.T) {
 	t.Parallel()
-	server, adminToken := setupNamespaceDAGsServer(t)
+	server, admin := setupNamespaceDAGsServer(t)
+	key := func(namespace string, role api.UserRole) string {
+		return createAPIKey(t, server, admin, newNamespaceAPIKeyRequest(namespace+"-"+string(role),
+			api.NamespaceGrant{Namespace: namespace, Role: role})).Key
+	}
+	manager, developer, other := key("infra", api.UserRoleManager), key("infra", api.UserRoleDeveloper), key("payments", api.UserRoleManager)
+	const channels = "/api/v1/notification-channels"
+
+	server.Client().Post(channels+"?namespace=infra", webhookChannelInput()).WithBearerToken(developer).
+		ExpectStatus(http.StatusForbidden).Send(t)
 	var channel api.NotificationChannel
-	server.Client().Post("/api/v1/notification-channels", api.NotificationChannelInput{
-		Name:    "Ops",
-		Type:    api.NotificationProviderTypeWebhook,
-		Enabled: true,
-		Webhook: &api.NotificationWebhookTargetInput{Url: new("https://hooks.example.com/T000/secret")},
-	}).WithBearerToken(adminToken).ExpectStatus(http.StatusCreated).Send(t).Unmarshal(t, &channel)
-	server.Client().Put("/api/v1/notification-routes/namespace?namespace=infra", api.UpdateNamespaceNotificationRoutesJSONRequestBody{
-		Enabled: true,
-		Routes:  []api.NotificationRouteInput{{ChannelId: channel.Id, Enabled: true}},
-	}).WithBearerToken(adminToken).ExpectStatus(http.StatusOK).Send(t)
+	server.Client().Post(channels+"?namespace=infra", webhookChannelInput()).WithBearerToken(manager).
+		ExpectStatus(http.StatusCreated).Send(t).Unmarshal(t, &channel)
+	path := channels + "/" + channel.Id
 
-	developer := createAPIKey(t, server, adminToken, newNamespaceAPIKeyRequest("infra-developer",
-		api.NamespaceGrant{Namespace: "infra", Role: api.UserRoleDeveloper}))
-	listed := server.Client().Get("/api/v1/notification-channels?namespace=infra").
-		WithBearerToken(developer.Key).ExpectStatus(http.StatusOK).Send(t)
-	assert.Contains(t, listed.Body, channel.Id)
-	assert.NotContains(t, listed.Body, "hooks.example.com")
-	server.Client().Get("/api/v1/notification-settings?namespace=infra").
-		WithBearerToken(developer.Key).ExpectStatus(http.StatusOK).Send(t)
+	for token, details := range map[string]bool{manager: true, developer: false} {
+		listed := server.Client().Get(channels + "?namespace=infra").WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t)
+		got := server.Client().Get(path + "?namespace=infra").WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t)
+		for _, body := range []string{listed.Body, got.Body} {
+			assert.Contains(t, body, `"name":"Ops"`)
+			assert.Equal(t, details, strings.Contains(body, "urlPreview"), body)
+		}
+	}
+	for _, query := range []string{"", "?namespace=payments"} {
+		assert.NotContains(t, server.Client().Get(channels+query).WithBearerToken(admin).
+			ExpectStatus(http.StatusOK).Send(t).Body, channel.Id)
+		server.Client().Get(path + query).WithBearerToken(admin).ExpectStatus(http.StatusNotFound).Send(t)
+		server.Client().Put(path+query, webhookChannelInput()).WithBearerToken(admin).ExpectStatus(http.StatusNotFound).Send(t)
+		server.Client().Post(path+"/test"+query, nil).WithBearerToken(admin).ExpectStatus(http.StatusNotFound).Send(t)
+		server.Client().Delete(path + query).WithBearerToken(admin).ExpectStatus(http.StatusNotFound).Send(t)
+	}
+	// A manager of another namespace does not learn that infra exists.
+	server.Client().Get(path + "?namespace=infra").WithBearerToken(other).ExpectStatus(http.StatusNotFound).Send(t)
 
-	resp := server.Client().Delete("/api/v1/notification-channels/" + channel.Id).WithBearerToken(adminToken).Send(t)
-	require.Equal(t, http.StatusConflict, resp.Response.StatusCode())
-	assert.Contains(t, errorMessage(t, resp), "namespace infra")
+	server.Client().Put(path+"?namespace=infra", webhookChannelInput()).WithBearerToken(developer).
+		ExpectStatus(http.StatusForbidden).Send(t)
+	server.Client().Put(path+"?namespace=infra", webhookChannelInput()).WithBearerToken(manager).
+		ExpectStatus(http.StatusOK).Send(t)
+	server.Client().Post(path+"/test?namespace=infra", nil).WithBearerToken(developer).
+		ExpectStatus(http.StatusForbidden).Send(t)
+	var tested api.TestDAGNotificationResponse
+	server.Client().Post(path+"/test?namespace=infra", nil).WithBearerToken(manager).
+		ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &tested)
+	require.Len(t, tested.Results, 1)
+	require.NotNil(t, tested.Results[0].Error)
+	assert.Contains(t, *tested.Results[0].Error, "127.0.0.1")
+	server.Client().Delete(path + "?namespace=infra").WithBearerToken(developer).ExpectStatus(http.StatusForbidden).Send(t)
+	server.Client().Delete(path + "?namespace=infra").WithBearerToken(manager).ExpectStatus(http.StatusNoContent).Send(t)
+}
+
+// Migration gives several namespaces a channel of the same ID. A rule of one
+// of them, also one that is off, keeps that namespace's channel alone from
+// being deleted.
+func TestNamespaceParam_ChannelDeleteWhileUsed(t *testing.T) {
+	t.Parallel()
+	server, token := setupNamespaceDAGsServer(t)
+	for _, name := range []string{"infra", "payments"} {
+		seedChannel(t, server, name, "ops")
+	}
+	setRoutes := func(routes []api.NotificationRouteInput) {
+		server.Client().Put("/api/v1/notification-routes/namespace?namespace=infra", api.UpdateNamespaceNotificationRoutesJSONRequestBody{
+			Enabled: true, Routes: routes,
+		}).WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t)
+	}
+	setRoutes([]api.NotificationRouteInput{{ChannelId: "ops", Enabled: false}})
+
+	server.Client().Delete("/api/v1/notification-channels/ops?namespace=infra").WithBearerToken(token).
+		ExpectStatus(http.StatusConflict).Send(t)
+	server.Client().Delete("/api/v1/notification-channels/ops?namespace=payments").WithBearerToken(token).
+		ExpectStatus(http.StatusNoContent).Send(t)
+	setRoutes([]api.NotificationRouteInput{})
+	server.Client().Delete("/api/v1/notification-channels/ops?namespace=infra").WithBearerToken(token).
+		ExpectStatus(http.StatusNoContent).Send(t)
 }
 
 // A webhook is never made for a library DAG, which no webhook URL reaches.
@@ -529,32 +579,19 @@ func TestNamespaceParam_GitSyncReadOnlyPull(t *testing.T) {
 	assert.Contains(t, errorMessage(t, resp), "read-only mode")
 }
 
-// A channel delete fails closed: while a namespace's route set cannot be
-// read, the delete answers 503 naming the namespace and the channel stays.
+// A channel delete fails closed: while the namespace's route set cannot be
+// read, the channel stays.
 func TestNamespaceParam_ChannelDeleteNeedsReadableRoutes(t *testing.T) {
 	t.Parallel()
-	server, adminToken := setupNamespaceDAGsServer(t)
-	var channel api.NotificationChannel
-	server.Client().Post("/api/v1/notification-channels", api.NotificationChannelInput{
-		Name:    "Ops",
-		Type:    api.NotificationProviderTypeWebhook,
-		Enabled: true,
-		Webhook: &api.NotificationWebhookTargetInput{Url: new("https://hooks.example.com/T000/secret")},
-	}).WithBearerToken(adminToken).ExpectStatus(http.StatusCreated).Send(t).Unmarshal(t, &channel)
-	server.Client().Put("/api/v1/notification-routes/namespace?namespace=infra", api.UpdateNamespaceNotificationRoutesJSONRequestBody{
-		Enabled: true,
-		Routes:  []api.NotificationRouteInput{},
-	}).WithBearerToken(adminToken).ExpectStatus(http.StatusOK).Send(t)
-
+	server, token := setupNamespaceDAGsServer(t)
+	seedChannel(t, server, "infra", "ops")
 	paths, err := file.NamespaceStorePaths(server.Config, "infra")
 	require.NoError(t, err)
 	routes := filepath.Join(paths.SettingsDir, "notifications", "routes", "global.json")
-	require.FileExists(t, routes)
 	require.NoError(t, os.WriteFile(routes, []byte("{not json"), 0o600))
 
-	resp := server.Client().Delete("/api/v1/notification-channels/" + channel.Id).WithBearerToken(adminToken).Send(t)
-	require.Equal(t, http.StatusServiceUnavailable, resp.Response.StatusCode())
-	assert.Contains(t, errorMessage(t, resp), "namespace infra")
-	server.Client().Get("/api/v1/notification-channels/" + channel.Id).WithBearerToken(adminToken).
+	server.Client().Delete("/api/v1/notification-channels/ops?namespace=infra").WithBearerToken(token).
+		ExpectStatus(http.StatusInternalServerError).Send(t)
+	server.Client().Get("/api/v1/notification-channels/ops?namespace=infra").WithBearerToken(token).
 		ExpectStatus(http.StatusOK).Send(t)
 }

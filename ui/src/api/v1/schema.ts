@@ -3501,14 +3501,15 @@ export interface paths {
         };
         /**
          * List notification channels
-         * @description Returns notification channels. Channels are delivery endpoints; routing is configured separately. Developer, manager, or admin only.
+         * @description Returns the notification channels of the namespace. Channels are delivery endpoints; routing is configured separately. Developer, manager, or admin only. A developer sees the name and the type of a channel, not where it delivers.
          */
         get: operations["listNotificationChannels"];
         put?: never;
         /**
          * Create notification channel
-         * @description Creates a notification channel. Secret values are accepted
-         *     in the request but are never returned. Developer, manager, or admin only.
+         * @description Creates a notification channel in the namespace. Secret values are
+         *     accepted in the request but are never returned. Manager or admin only,
+         *     and a command channel admin only.
          *
          */
         post: operations["createNotificationChannel"];
@@ -3527,22 +3528,23 @@ export interface paths {
         };
         /**
          * Get notification channel
-         * @description Returns one notification channel. Developer, manager, or admin only.
+         * @description Returns one notification channel of the namespace. Developer, manager, or admin only. A developer sees the name and the type of the channel, not where it delivers.
          */
         get: operations["getNotificationChannel"];
         /**
          * Update notification channel
-         * @description Replaces a notification channel. Existing secret values
+         * @description Replaces a notification channel of the namespace. Existing secret values
          *     are preserved when omitted. A new webhook URL drops the stored
          *     headers and HMAC secret unless the same request sets them again.
-         *     Developer, manager, or admin only.
+         *     Manager or admin only, and a command channel admin only, also to give it
+         *     another type.
          *
          */
         put: operations["updateNotificationChannel"];
         post?: never;
         /**
          * Delete notification channel
-         * @description Deletes a notification channel. Channels referenced by DAG notification settings or notification routes cannot be deleted.
+         * @description Deletes a notification channel of the namespace. Channels referenced by DAG notification settings or notification routes of the namespace cannot be deleted. Manager or admin only, and a command channel admin only.
          */
         delete: operations["deleteNotificationChannel"];
         options?: never;
@@ -3561,7 +3563,7 @@ export interface paths {
         put?: never;
         /**
          * Test notification channel
-         * @description Sends a sample failure notification to one saved channel, including disabled channels. Does not require a workflow or change notification rules. Developer, manager, or admin only.
+         * @description Sends a sample failure notification to one saved channel of the namespace, including disabled channels. Does not require a workflow or change notification rules. Manager or admin only, and a command channel admin only.
          */
         post: operations["testNotificationChannel"];
         delete?: never;
@@ -25321,6 +25323,8 @@ export interface operations {
             query?: {
                 /** @description name of the remote node */
                 remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the namespace the request addresses, matched without regard to case. Omitted means the default namespace. A namespace the caller cannot see answers 404, as a missing one does. */
+                namespace?: components["parameters"]["NamespaceSelector"];
             };
             header?: never;
             path?: never;
@@ -25429,6 +25433,8 @@ export interface operations {
             query?: {
                 /** @description name of the remote node */
                 remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the namespace the request addresses, matched without regard to case. Omitted means the default namespace. A namespace the caller cannot see answers 404, as a missing one does. */
+                namespace?: components["parameters"]["NamespaceSelector"];
             };
             header?: never;
             path: {
@@ -25494,6 +25500,8 @@ export interface operations {
             query?: {
                 /** @description name of the remote node */
                 remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the namespace the request addresses, matched without regard to case. Omitted means the default namespace. A namespace the caller cannot see answers 404, as a missing one does. */
+                namespace?: components["parameters"]["NamespaceSelector"];
             };
             header?: never;
             path: {
@@ -25528,7 +25536,7 @@ export interface operations {
                     "application/json": components["schemas"]["Error"];
                 };
             };
-            /** @description Notification channel is used by a DAG */
+            /** @description Notification channel is used by the namespace */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -25553,6 +25561,8 @@ export interface operations {
             query?: {
                 /** @description name of the remote node */
                 remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the namespace the request addresses, matched without regard to case. Omitted means the default namespace. A namespace the caller cannot see answers 404, as a missing one does. */
+                namespace?: components["parameters"]["NamespaceSelector"];
             };
             header?: never;
             path: {

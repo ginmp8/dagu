@@ -231,10 +231,7 @@ type NotificationService interface {
 	GetChannel(ctx context.Context, channelID string) (*notificationmodel.Channel, error)
 	SaveChannel(ctx context.Context, channel *notificationmodel.Channel, updatedBy string) (*notificationmodel.Channel, error)
 	DeleteChannel(ctx context.Context, channelID string) error
-	// CheckChannelUnused returns an error wrapping ErrChannelInUse when the
-	// service's settings or routes name the channel.
-	CheckChannelUnused(ctx context.Context, channelID string) error
-	SendChannelTest(ctx context.Context, channelID string, opts ...notificationservice.TestOption) ([]notificationservice.TestResult, error)
+	SendChannelTest(ctx context.Context, channel *notificationmodel.Channel) []notificationservice.TestResult
 	SendTest(ctx context.Context, dagName, targetID string, eventType eventstore.EventType, opts ...notificationservice.TestOption) ([]notificationservice.TestResult, error)
 	CommandChannelsEnabled() bool
 }

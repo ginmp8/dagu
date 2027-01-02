@@ -29,7 +29,7 @@ const mocks = vi.hoisted(() => ({
   canManageCommandChannels: true,
   commandChannelsEnabled: true,
   connectionsEnabled: false,
-  isAdmin: false,
+  isAdmin: true,
   canChangeChannels: true,
   notificationConnection: undefined as string | undefined,
   useQuery: vi.fn(),
@@ -190,6 +190,7 @@ beforeEach(() => {
   mocks.canManageCommandChannels = true;
   mocks.commandChannelsEnabled = true;
   mocks.connectionsEnabled = false;
+  mocks.isAdmin = true;
   mocks.canChangeChannels = true;
   mocks.notificationConnection = undefined;
   mocks.client.PUT.mockImplementation(
@@ -413,12 +414,14 @@ describe('NotificationChannelsPage', () => {
   it.each([
     {
       name: 'admins on a server that runs commands',
+      isAdmin: true,
       canManage: true,
       enabled: true,
       reason: undefined,
     },
     {
       name: 'anyone on a remote node, which checks its own permissions',
+      isAdmin: false,
       canManage: false,
       enabled: false,
       remoteNode: 'edge',
@@ -426,12 +429,14 @@ describe('NotificationChannelsPage', () => {
     },
     {
       name: 'other roles',
+      isAdmin: false,
       canManage: false,
       enabled: true,
       reason: 'Only admins can change or test local command channels.',
     },
     {
-      name: 'a server that does not run commands',
+      name: 'admins on a server that does not run commands',
+      isAdmin: true,
       canManage: false,
       enabled: false,
       reason:
@@ -439,7 +444,8 @@ describe('NotificationChannelsPage', () => {
     },
   ])(
     'shows a local command channel to $name',
-    ({ canManage, enabled, remoteNode, reason }) => {
+    ({ isAdmin, canManage, enabled, remoteNode, reason }) => {
+      mocks.isAdmin = isAdmin;
       mocks.canManageCommandChannels = canManage;
       mocks.commandChannelsEnabled = enabled;
       renderChannelsPage(
@@ -470,6 +476,15 @@ describe('NotificationChannelsPage', () => {
         controls.forEach((control) => expect(control).toBeDisabled());
       } else {
         controls.forEach((control) => expect(control).toBeEnabled());
+      }
+      // An admin deletes one also where the server cannot run it.
+      const actions = row.getByRole('button', {
+        name: 'Channel actions for Desktop',
+      });
+      if (reason && !isAdmin) {
+        expect(actions).toBeDisabled();
+      } else {
+        expect(actions).toBeEnabled();
       }
     }
   );
@@ -777,7 +792,19 @@ describe('Notification connection', () => {
 
   beforeEach(() => {
     mocks.connectionsEnabled = true;
+  });
+
+  // The email settings serve every namespace, so a manager of one changes its
+  // channels alone.
+  it('leaves the email settings to admins', async () => {
     mocks.isAdmin = false;
+    renderChannelsPage(connectionSMTP, [], 'local', {
+      '/notification-settings/connection': query(connection),
+    });
+    expect(screen.getByRole('button', { name: 'Add channel' })).toBeEnabled();
+    for (const name of ['Email delivery', 'Notification connection']) {
+      expect(screen.queryByRole('region', { name })).not.toBeInTheDocument();
+    }
   });
 
   it('keeps the connection when it saves email delivery', async () => {
@@ -839,24 +866,15 @@ describe('Notification connection', () => {
     expect(within(panel).queryByText('Needs reconnect')).toBeNull();
   });
 
-  // Only an admin may fetch a client credentials token.
-  it('offers the token fetch of a client credentials connection to admins', async () => {
+  it('offers the token fetch of a client credentials connection', async () => {
     const user = userEvent.setup();
     mocks.client.POST.mockResolvedValue({ data: connection });
-    const clientCredentials = {
+    renderChannelsPage(connectionSMTP, [], 'local', {
       '/notification-settings/connection': query({
         ...connection,
         grant: 'client_credentials',
       }),
-    };
-    renderChannelsPage(connectionSMTP, [], 'local', clientCredentials);
-    expect(
-      screen.queryByRole('button', { name: 'Reconnect' })
-    ).not.toBeInTheDocument();
-    cleanup();
-
-    mocks.isAdmin = true;
-    renderChannelsPage(connectionSMTP, [], 'local', clientCredentials);
+    });
     await user.click(screen.getByRole('button', { name: 'Reconnect' }));
     expect(mocks.client.POST).toHaveBeenCalledWith(
       '/notification-settings/connection/token',
@@ -975,11 +993,9 @@ describe('Notification connection', () => {
     );
   });
 
-  // An app that cannot sign in an account takes the client credentials
-  // grant, which only an admin may choose.
+  // An app that cannot sign in an account takes the client credentials grant.
   it('picks client credentials for an app that cannot sign in', async () => {
     const user = userEvent.setup();
-    mocks.isAdmin = true;
     mocks.client.POST.mockResolvedValue({ data: connection });
     renderChannelsPage(connectionSMTP, [], 'local', {
       '/notification-settings/connection': query(undefined, { status: 404 }),
@@ -1137,9 +1153,9 @@ describe('NotificationRulesPage', () => {
     );
   });
 
-  // Only admins change channels, which serve every namespace, so a namespace
-  // developer edits rules without channel controls.
-  it('leaves channel controls to admins', async () => {
+  // Managers of the namespace change its channels, so a developer edits rules
+  // without channel controls.
+  it('leaves channel controls to managers', async () => {
     mocks.canChangeChannels = false;
     const user = userEvent.setup();
     renderRulesPage();

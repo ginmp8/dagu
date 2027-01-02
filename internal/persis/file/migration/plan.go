@@ -38,6 +38,7 @@ func versionPlanner(
 		// renameLegacyLayout does the work of version 7 before it is planned.
 		7: func(context.Context) ([]move, error) { return nil, nil },
 		8: baseConfigPlanner(cfg, held),
+		9: channelsPlanner(cfg, held),
 	}
 	return func(ctx context.Context, version int) ([]move, error) {
 		plan, ok := planners[version]

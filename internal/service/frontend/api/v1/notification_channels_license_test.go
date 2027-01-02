@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -52,49 +51,59 @@ func TestNotificationChannels_CreateCommandChannel(t *testing.T) {
 	assert.Equal(t, command, result.Channels[0].Command.Command)
 }
 
-// Command channels run shell commands on the server, so saving or
-// test-sending one, directly or through a DAG, is limited to admins.
+// Command channels run shell commands on the server, so only admins save, test,
+// or delete one, and only they turn a saved one into another type. Nobody else
+// test-sends one through a DAG.
 func TestNotificationChannels_CommandChannelRequiresAdmin(t *testing.T) {
 	t.Parallel()
 
 	server := setupWebhookTestServer(t)
 	adminToken := getWebhookAdminToken(t, server)
-	developerToken := createRuntimeProfileUserToken(t, server, adminToken, "developer-user", "developer1", api.UserRoleDeveloper)
-	input := commandChannelInput()
+	managerToken := createRuntimeProfileUserToken(t, server, adminToken, "manager-user", "manager1", api.UserRoleManager)
+	const channels = "/api/v1/notification-channels"
+	create := func(token string, input api.NotificationChannelInput) string {
+		var channel api.NotificationChannel
+		server.Client().Post(channels, input).WithBearerToken(token).
+			ExpectStatus(http.StatusCreated).Send(t).Unmarshal(t, &channel)
+		return channel.Id
+	}
+	command, webhook := create(adminToken, commandChannelInput()), create(managerToken, webhookChannelInput())
 
-	server.Client().Post("/api/v1/notification-channels", input).
-		WithBearerToken(developerToken).ExpectStatus(http.StatusForbidden).Send(t)
-	created := server.Client().Post("/api/v1/notification-channels", input).
-		WithBearerToken(adminToken).ExpectStatus(http.StatusCreated).Send(t)
-	var channel api.NotificationChannel
-	created.Unmarshal(t, &channel)
-
-	server.Client().Put("/api/v1/notification-channels/"+channel.Id, input).
-		WithBearerToken(developerToken).ExpectStatus(http.StatusForbidden).Send(t)
-	server.Client().Post("/api/v1/notification-channels/"+channel.Id+"/test", nil).
-		WithBearerToken(developerToken).ExpectStatus(http.StatusForbidden).Send(t)
+	for name, request := range map[string]*test.Request{
+		"Create":      server.Client().Post(channels, commandChannelInput()),
+		"Update":      server.Client().Put(channels+"/"+command, commandChannelInput()),
+		"FromCommand": server.Client().Put(channels+"/"+command, webhookChannelInput()),
+		"ToCommand":   server.Client().Put(channels+"/"+webhook, commandChannelInput()),
+		"Test":        server.Client().Post(channels+"/"+command+"/test", nil),
+		"Delete":      server.Client().Delete(channels + "/" + command),
+	} {
+		resp := request.WithBearerToken(managerToken).ExpectStatus(http.StatusForbidden).Send(t)
+		assert.Equal(t, "Only admins can change or test local command channels", errorMessage(t, resp), name)
+	}
 
 	createTestDAG(t, server, adminToken, "daily-report")
 	server.Client().Put("/api/v1/dags/daily-report/notifications", api.UpdateDAGNotificationsRequest{
 		Enabled:       true,
 		Events:        []api.NotificationEventType{api.NotificationEventTypeDagRunFailed},
 		Targets:       []api.NotificationTargetInput{},
-		Subscriptions: &[]api.NotificationSubscriptionInput{{ChannelId: channel.Id, Enabled: true}},
-	}).WithBearerToken(developerToken).ExpectStatus(http.StatusOK).Send(t)
+		Subscriptions: &[]api.NotificationSubscriptionInput{{ChannelId: command, Enabled: true}},
+	}).WithBearerToken(managerToken).ExpectStatus(http.StatusOK).Send(t)
 	// The DAG test does not name the channel it would run, so the error does.
 	denied := server.Client().Post("/api/v1/dags/daily-report/notifications/test", nil).
-		WithBearerToken(developerToken).ExpectStatus(http.StatusForbidden).Send(t)
-	var errResp api.Error
-	denied.Unmarshal(t, &errResp)
-	assert.Equal(t, "Only admins can change or test local command channels", errResp.Message)
+		WithBearerToken(managerToken).ExpectStatus(http.StatusForbidden).Send(t)
+	assert.Equal(t, "Only admins can change or test local command channels", errorMessage(t, denied))
 	server.Client().Post("/api/v1/dags/daily-report/notifications/test", nil).
 		WithBearerToken(adminToken).ExpectStatus(http.StatusOK).Send(t)
+	server.Client().Delete("/api/v1/dags/daily-report/notifications").
+		WithBearerToken(adminToken).ExpectStatus(http.StatusNoContent).Send(t)
+	server.Client().Delete(channels + "/" + command).
+		WithBearerToken(adminToken).ExpectStatus(http.StatusNoContent).Send(t)
 }
 
-// Channels are server-wide: only admins change or test them, and a
-// developer sees a channel's name and type, never its URL or a preview of
-// it.
-func TestNotificationChannels_NamespacesAdminOnly(t *testing.T) {
+// A developer changes and tests no channel and sees only its name and type,
+// never its URL or a preview of it. The notification settings are
+// server-wide, so a manager does not change them either.
+func TestNotificationChannels_DeveloperSeesNameAndType(t *testing.T) {
 	t.Parallel()
 
 	server := setupWebhookTestServer(t)
@@ -164,52 +173,45 @@ func TestNotificationChannels_NamespacesAdminOnly(t *testing.T) {
 		WithBearerToken(developerToken).ExpectStatus(http.StatusForbidden).Send(t)
 	server.Client().Delete("/api/v1/notification-channels/" + channel.Id).
 		WithBearerToken(developerToken).ExpectStatus(http.StatusForbidden).Send(t)
+	managerToken := createRuntimeProfileUserToken(t, server, adminToken, "manager-user", "manager1", api.UserRoleManager)
 	server.Client().Put("/api/v1/notification-settings", api.UpdateNotificationSettingsJSONRequestBody{}).
-		WithBearerToken(developerToken).ExpectStatus(http.StatusForbidden).Send(t)
+		WithBearerToken(managerToken).ExpectStatus(http.StatusForbidden).Send(t)
 }
 
-// A developer's test send to a saved channel, through a DAG or to the
-// channel itself, reports a failed delivery by the channel's name and type,
-// since the transport error names the channel's URL. An admin still gets the
-// error itself. Only admins test a channel itself.
+// A developer's test send through a DAG reports a failed delivery to a saved
+// channel by the channel's name and type. A manager gets the cause, without the
+// channel's URL, which can hold a token.
 func TestDAGNotifications_HideChannelErrors(t *testing.T) {
 	t.Parallel()
 
 	server := setupWebhookTestServer(t)
 	adminToken := getWebhookAdminToken(t, server)
 	developerToken := createRuntimeProfileUserToken(t, server, adminToken, "developer-user", "developer1", api.UserRoleDeveloper)
-	// Nothing listens on port 1, so the delivery fails in transport.
+	managerToken := createRuntimeProfileUserToken(t, server, adminToken, "manager-user", "manager1", api.UserRoleManager)
 	var channel api.NotificationChannel
-	server.Client().Post("/api/v1/notification-channels", api.NotificationChannelInput{
-		Name:    "Ops",
-		Type:    api.NotificationProviderTypeWebhook,
-		Enabled: true,
-		Webhook: &api.NotificationWebhookTargetInput{
-			Url:                 new("http://127.0.0.1:1/T000/secret-token"),
-			AllowInsecureHttp:   new(true),
-			AllowPrivateNetwork: new(true),
-		},
-	}).WithBearerToken(adminToken).ExpectStatus(http.StatusCreated).Send(t).Unmarshal(t, &channel)
+	server.Client().Post("/api/v1/notification-channels", webhookChannelInput()).
+		WithBearerToken(managerToken).ExpectStatus(http.StatusCreated).Send(t).Unmarshal(t, &channel)
 	server.Client().Put("/api/v1/notification-routes/namespace", api.NotificationRouteSetInput{
 		Enabled: true,
 		Routes:  []api.NotificationRouteInput{{ChannelId: channel.Id, Enabled: true}},
 	}).WithBearerToken(adminToken).ExpectStatus(http.StatusOK).Send(t)
 	createTestDAG(t, server, adminToken, "daily-report")
 
-	for _, path := range []string{"/api/v1/dags/daily-report/notifications/test"} {
-		for token, hidden := range map[string]bool{developerToken: true, adminToken: false} {
-			var resp api.TestDAGNotificationResponse
-			server.Client().Post(path, nil).
-				WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &resp)
-			require.Len(t, resp.Results, 1, path)
-			require.False(t, resp.Results[0].Delivered, path)
-			require.NotNil(t, resp.Results[0].Error, path)
-			message := *resp.Results[0].Error
-			assert.Equal(t, !hidden, strings.Contains(message, "secret-token"), "%s: %s", path, message)
-			if hidden {
-				assert.Equal(t, `delivery to webhook channel "Ops" failed; see the server log`, message, path)
-			}
-		}
+	const dagTest = "/api/v1/dags/daily-report/notifications/test"
+	failure := func(token, path string) string {
+		var resp api.TestDAGNotificationResponse
+		server.Client().Post(path, nil).
+			WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &resp)
+		require.Len(t, resp.Results, 1, path)
+		require.False(t, resp.Results[0].Delivered, path)
+		require.NotNil(t, resp.Results[0].Error, path)
+		return *resp.Results[0].Error
+	}
+	assert.Equal(t, `delivery to webhook channel "Ops" failed; see the server log`, failure(developerToken, dagTest))
+	for _, path := range []string{dagTest, "/api/v1/notification-channels/" + channel.Id + "/test"} {
+		message := failure(managerToken, path)
+		assert.Contains(t, message, "refused", path)
+		assert.NotContains(t, message, "secret-token", path)
 	}
 }
 
@@ -243,6 +245,21 @@ func commandChannelInput() api.NotificationChannelInput {
 		Type:    api.NotificationProviderTypeCommand,
 		Enabled: true,
 		Command: &api.NotificationCommandTarget{Command: "exit 0"},
+	}
+}
+
+// webhookChannelInput is a channel whose delivery fails in transport, since
+// nothing listens on port 1.
+func webhookChannelInput() api.NotificationChannelInput {
+	return api.NotificationChannelInput{
+		Name:    "Ops",
+		Type:    api.NotificationProviderTypeWebhook,
+		Enabled: true,
+		Webhook: &api.NotificationWebhookTargetInput{
+			Url:                 new("http://127.0.0.1:1/T000/secret-token"),
+			AllowInsecureHttp:   new(true),
+			AllowPrivateNetwork: new(true),
+		},
 	}
 }
 
@@ -752,20 +769,7 @@ func TestDAGNotifications_SubscriptionUpdatesWithoutLicense(t *testing.T) {
 func seedReusableNotificationSubscription(t *testing.T, server test.Server, dagName string) notificationmodel.Store {
 	t.Helper()
 
-	namespaceSettings, err := persisfile.NewNamespaceSettings(server.Config, persisfile.NewServerStores(server.Config), namespace.DefaultName)
-	require.NoError(t, err)
-	store, err := namespaceSettings.NotificationStore()
-	require.NoError(t, err)
-
-	channel, err := notificationmodel.NormalizeChannel(&notificationmodel.Channel{
-		ID:      "channel-1",
-		Name:    "Ops Webhook",
-		Type:    notificationmodel.ProviderWebhook,
-		Enabled: true,
-		Webhook: &notificationmodel.WebhookTarget{URL: "https://example.com/webhook"},
-	}, "tester")
-	require.NoError(t, err)
-	require.NoError(t, store.SaveChannel(context.Background(), channel))
+	store := seedChannel(t, server, namespace.DefaultName, "channel-1")
 
 	settings, err := notificationmodel.Normalize(&notificationmodel.Settings{
 		DAGName: dagName,
@@ -773,12 +777,32 @@ func seedReusableNotificationSubscription(t *testing.T, server test.Server, dagN
 		Events:  []eventstore.EventType{eventstore.TypeDAGRunFailed},
 		Subscriptions: []notificationmodel.Subscription{{
 			ID:        "subscription-1",
-			ChannelID: channel.ID,
+			ChannelID: "channel-1",
 			Enabled:   true,
 		}},
 	}, "tester")
 	require.NoError(t, err)
 	require.NoError(t, store.Save(context.Background(), settings))
 
+	return store
+}
+
+// seedChannel stores a webhook channel with the given ID in the namespace
+// called name and returns the namespace's store.
+func seedChannel(t *testing.T, server test.Server, name, id string) notificationmodel.Store {
+	t.Helper()
+	settings, err := persisfile.NewNamespaceSettings(server.Config, persisfile.NewServerStores(server.Config), name)
+	require.NoError(t, err)
+	store, err := settings.NotificationStore()
+	require.NoError(t, err)
+	channel, err := notificationmodel.NormalizeChannel(&notificationmodel.Channel{
+		ID:      id,
+		Name:    "Ops Webhook",
+		Type:    notificationmodel.ProviderWebhook,
+		Enabled: true,
+		Webhook: &notificationmodel.WebhookTarget{URL: "https://example.com/webhook"},
+	}, "tester")
+	require.NoError(t, err)
+	require.NoError(t, store.SaveChannel(context.Background(), channel))
 	return store
 }

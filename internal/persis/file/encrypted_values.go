@@ -24,7 +24,7 @@ var encryptedCollections = []string{
 	persis.CollectionConnectionTokens,
 	persis.CollectionGitSync,
 	persis.CollectionIncidentProviders,
-	persis.CollectionNotificationChannels,
+	persis.CollectionNotificationSettings,
 	persis.CollectionNotifications,
 	persis.CollectionOAuthApps,
 	persis.CollectionRemoteNodes,

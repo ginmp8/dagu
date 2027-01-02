@@ -51,7 +51,10 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { CloudAlerts } from '@/components/CloudAlerts';
 import { AppBarContext } from '@/contexts/AppBarContext';
-import { useCanChangeNotificationChannels } from '@/contexts/AuthContext';
+import {
+  useCanChangeNotificationChannels,
+  useIsAdmin,
+} from '@/contexts/AuthContext';
 import { useConfig } from '@/contexts/ConfigContext';
 import { useClient, useQuery } from '@/hooks/api';
 import { useConnectionAttention } from '@/hooks/useConnectionAttention';
@@ -1219,6 +1222,9 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
   const { ts } = useI18n();
   const appBarContext = useContext(AppBarContext);
   const connectionsEnabled = useConfig().connectionsEnabled === true;
+  // Every namespace sends email through the server's settings, which only
+  // admins change.
+  const isAdmin = useIsAdmin();
   const [smtpDraft, setSMTPDraft] = useState<SMTPDraft>(blankSMTPDraft);
   const [isSavingSettings, setIsSavingSettings] = useState(false);
   const [channels, setChannels] = useState<DraftChannel[]>([]);
@@ -1233,11 +1239,7 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
     mutate: mutateSettings,
   } = useQuery(
     '/notification-settings',
-    {
-      params: {
-        query: { remoteNode },
-      },
-    },
+    isAdmin ? { params: { query: { remoteNode } } } : null,
     {
       revalidateOnFocus: false,
       revalidateOnMount: true,
@@ -1405,43 +1407,45 @@ function NotificationChannelsContent({ remoteNode }: { remoteNode: string }) {
             onDelete={deleteChannel}
             onTest={testChannel}
           />
-          <section
-            aria-label={ts('Email delivery')}
-            className="flex flex-wrap items-center justify-between gap-5 rounded-lg border border-border bg-card p-4"
-          >
-            <div className="flex min-w-0 items-start gap-4">
-              <span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
-                <Mail className="size-6" />
-              </span>
-              <div className="min-w-0 space-y-2">
-                <div className="flex flex-wrap items-center gap-3">
-                  <h2 className="text-sm font-semibold">
-                    <I18nText text={'Email delivery'} />
-                  </h2>
-                  <Badge variant={emailConfigured ? 'success' : 'default'}>
-                    <I18nText
-                      text={emailConfigured ? 'Configured' : 'Not configured'}
-                    />
-                  </Badge>
+          {isAdmin && (
+            <section
+              aria-label={ts('Email delivery')}
+              className="flex flex-wrap items-center justify-between gap-5 rounded-lg border border-border bg-card p-4"
+            >
+              <div className="flex min-w-0 items-start gap-4">
+                <span className="flex size-12 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground">
+                  <Mail className="size-6" />
+                </span>
+                <div className="min-w-0 space-y-2">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <h2 className="text-sm font-semibold">
+                      <I18nText text={'Email delivery'} />
+                    </h2>
+                    <Badge variant={emailConfigured ? 'success' : 'default'}>
+                      <I18nText
+                        text={emailConfigured ? 'Configured' : 'Not configured'}
+                      />
+                    </Badge>
+                  </div>
+                  <p className="text-sm text-muted-foreground">
+                    <I18nText text={'Shared sender for email channels.'} />
+                  </p>
+                  <p className="break-all text-sm text-muted-foreground">
+                    {emailConfigured
+                      ? `${savedSMTP?.oauth ? 'OAuth 2.0' : savedSMTP?.connection ? ts('Connection') : 'SMTP'} · ${savedSMTP?.host || ''} · ${ts('Port')} ${savedSMTP?.port || ''}`
+                      : ts(
+                          'Configure email delivery before testing an email channel.'
+                        )}
+                  </p>
                 </div>
-                <p className="text-sm text-muted-foreground">
-                  <I18nText text={'Shared sender for email channels.'} />
-                </p>
-                <p className="break-all text-sm text-muted-foreground">
-                  {emailConfigured
-                    ? `${savedSMTP?.oauth ? 'OAuth 2.0' : savedSMTP?.connection ? ts('Connection') : 'SMTP'} · ${savedSMTP?.host || ''} · ${ts('Port')} ${savedSMTP?.port || ''}`
-                    : ts(
-                        'Configure email delivery before testing an email channel.'
-                      )}
-                </p>
               </div>
-            </div>
-            <Button variant="outline" onClick={openSettings}>
-              <I18nText text={'Configure'} />
-              <ChevronRight className="size-4" />
-            </Button>
-          </section>
-          {connectionsEnabled && remoteNode === 'local' && (
+              <Button variant="outline" onClick={openSettings}>
+                <I18nText text={'Configure'} />
+                <ChevronRight className="size-4" />
+              </Button>
+            </section>
+          )}
+          {isAdmin && connectionsEnabled && remoteNode === 'local' && (
             <NotificationConnectionPanel
               smtpHost={savedSMTP?.host || ''}
               usesConnection={!!savedSMTP?.connection}

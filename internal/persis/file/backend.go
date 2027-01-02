@@ -62,12 +62,12 @@ func SharedQueueDir(paths config.PathsConfig) string {
 // The record IDs each collection accepts where a server-wide collection and
 // a namespace collection share a directory, so neither reads the other's.
 var (
-	incidentProviderIDPrefixes    = []string{"providers/"}
-	incidentIDPrefixes            = []string{"policies/", "states/"}
-	notificationChannelIDPrefixes = []string{"channels/", "workspace"}
-	notificationIDPrefixes        = []string{"dags/", "routes/"}
-	schedulerProcessIDPrefixes    = []string{"down", "paused", "restart_backoff"}
-	schedulerStateIDPrefixes      = []string{"catchup", "checkpoint", "dags/", "state"}
+	incidentProviderIDPrefixes     = []string{"providers/"}
+	incidentIDPrefixes             = []string{"policies/", "states/"}
+	notificationSettingsIDPrefixes = []string{"workspace"}
+	notificationIDPrefixes         = []string{"channels/", "dags/", "routes/"}
+	schedulerProcessIDPrefixes     = []string{"down", "paused", "restart_backoff"}
+	schedulerStateIDPrefixes       = []string{"catchup", "checkpoint", "dags/", "state"}
 )
 
 // NewBackend creates a file backend from the configured persistence paths.
@@ -117,9 +117,9 @@ func serverCollectionSpecs(paths config.PathsConfig) map[string]collectionSpec {
 			indented:   true,
 		},
 		persis.CollectionLicense: {dir: filepath.Join(paths.DataDir, "license"), indented: true},
-		persis.CollectionNotificationChannels: {
+		persis.CollectionNotificationSettings: {
 			dir:        filepath.Join(paths.DataDir, notificationsDirName),
-			idPrefixes: notificationChannelIDPrefixes,
+			idPrefixes: notificationSettingsIDPrefixes,
 			indented:   true,
 		},
 		persis.CollectionOAuthApps:      {dir: filepath.Join(paths.DataDir, "oauth-apps"), indented: true},

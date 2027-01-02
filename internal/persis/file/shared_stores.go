@@ -89,20 +89,20 @@ func NewIncidentStore(col, providers persis.Collection, enc *crypto.Encryptor) (
 }
 
 // NewNotificationStore creates a notification store that keeps a namespace's
-// routes in col and the server-wide channels and notification settings in
-// channels.
-func NewNotificationStore(col, channels persis.Collection, enc *crypto.Encryptor) (notification.Store, error) {
-	if err := createCollectionDirs(channels, "notification store", 0o750, "", "channels"); err != nil {
+// channels and routes in col and the server-wide notification settings in
+// settings.
+func NewNotificationStore(col, settings persis.Collection, enc *crypto.Encryptor) (notification.Store, error) {
+	if err := createCollectionDirs(settings, "notification store", 0o750, ""); err != nil {
 		return nil, err
 	}
-	if err := createCollectionDirs(col, "notification store", 0o750, "", "dags", "routes/workspaces"); err != nil {
+	if err := createCollectionDirs(col, "notification store", 0o750, "", "channels", "dags", "routes/workspaces"); err != nil {
 		return nil, err
 	}
-	channelStore, err := store.NewNotificationChannelStore(channels, enc)
+	settingsStore, err := store.NewNotificationSettingsStore(settings, enc)
 	if err != nil {
 		return nil, err
 	}
-	return store.NewNotificationStore(col, channelStore, enc)
+	return store.NewNotificationStore(col, settingsStore, enc)
 }
 
 // connectionDirPerm keeps the connection collections, which hold secrets,

@@ -22,37 +22,37 @@ import (
 )
 
 // newMemoryNotificationStore returns a notification store, the collection
-// that holds its routes, and the collection that holds its channels and
+// that holds its channels and routes, and the collection that holds the
 // notification settings.
 func newMemoryNotificationStore(t *testing.T, encrypted bool) (*store.NotificationStore, persis.Collection, persis.Collection) {
 	t.Helper()
 	backend := testutil.NewMemoryBackend()
-	routes := backend.Collection(persis.CollectionNotifications)
-	channels := backend.Collection(persis.CollectionNotificationChannels)
+	col := backend.Collection(persis.CollectionNotifications)
+	settings := backend.Collection(persis.CollectionNotificationSettings)
 	var enc *crypto.Encryptor
 	if encrypted {
 		enc = newTestEncryptor(t)
 	}
-	channelStore, err := store.NewNotificationChannelStore(channels, enc)
+	settingsStore, err := store.NewNotificationSettingsStore(settings, enc)
 	require.NoError(t, err)
-	s, err := store.NewNotificationStore(routes, channelStore, enc)
+	s, err := store.NewNotificationStore(col, settingsStore, enc)
 	require.NoError(t, err)
-	return s, routes, channels
+	return s, col, settings
 }
 
-// Two namespaces' stores share the server's channels and notification
-// settings and keep their own DAG routes and route sets.
-func TestNotificationStoreSharesChannelsAcrossNamespaces(t *testing.T) {
+// Two namespaces' stores share the server's notification settings and keep
+// their own channels, DAG routes, and route sets.
+func TestNotificationStoreSharesSettingsAcrossNamespaces(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	enc := newTestEncryptor(t)
-	channels, err := store.NewNotificationChannelStore(
-		testutil.NewMemoryBackend().Collection(persis.CollectionNotificationChannels),
+	settingsStore, err := store.NewNotificationSettingsStore(
+		testutil.NewMemoryBackend().Collection(persis.CollectionNotificationSettings),
 		enc,
 	)
 	require.NoError(t, err)
 	newNamespaceStore := func() *store.NotificationStore {
-		s, err := store.NewNotificationStore(testutil.NewMemoryBackend().Collection(persis.CollectionNotifications), channels, enc)
+		s, err := store.NewNotificationStore(testutil.NewMemoryBackend().Collection(persis.CollectionNotifications), settingsStore, enc)
 		require.NoError(t, err)
 		return s
 	}
@@ -70,9 +70,8 @@ func TestNotificationStoreSharesChannelsAcrossNamespaces(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, billing.SaveWorkspaceSettings(ctx, smtp))
 
-	shared, err := billing.GetChannel(ctx, "ops")
-	require.NoError(t, err)
-	assert.Equal(t, "Ops", shared.Name)
+	_, err = billing.GetChannel(ctx, "ops")
+	assert.ErrorIs(t, err, notification.ErrChannelNotFound)
 	sharedSMTP, err := weather.GetWorkspaceSettings(ctx)
 	require.NoError(t, err)
 	require.NotNil(t, sharedSMTP.SMTP)
@@ -183,7 +182,7 @@ func TestNotificationStoreRejectsInvalidRouteScope(t *testing.T) {
 func TestNotificationStorePersistsChannelsAndSubscriptions(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s, _, col := newMemoryNotificationStore(t, true)
+	s, col, _ := newMemoryNotificationStore(t, true)
 	channel, err := notification.NormalizeChannel(&notification.Channel{
 		ID: "channel-1", Name: "Ops Webhook", Type: notification.ProviderWebhook, Enabled: true,
 		Webhook: &notification.WebhookTarget{

@@ -57,10 +57,10 @@ const (
 	// CollectionIncidentProviders holds incident providers. A namespace's
 	// incident policies and states are in CollectionIncidents.
 	CollectionIncidentProviders = "incident_providers"
-	// CollectionNotificationChannels holds notification channels and
-	// notification settings. A namespace's DAG routes and route sets are in
+	// CollectionNotificationSettings holds the notification settings. A
+	// namespace's channels, DAG routes, and route sets are in
 	// CollectionNotifications.
-	CollectionNotificationChannels = "notification_channels"
+	CollectionNotificationSettings = "notification_settings"
 	// CollectionOAuthApps holds the OAuth apps that connections use.
 	CollectionOAuthApps = "oauth_apps"
 	// CollectionConnections holds connection metadata.

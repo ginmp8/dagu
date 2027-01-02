@@ -23,7 +23,7 @@ func (a *API) requireNotificationConnectionAccess(ctx context.Context) error {
 	if a.connectionStore == nil || a.connectEngine == nil {
 		return errConnectionsUnavailable
 	}
-	return a.requireChannelManagement(ctx)
+	return a.requireNotificationSettingsManagement(ctx)
 }
 
 // notificationConnection returns the notification connection, for a caller
