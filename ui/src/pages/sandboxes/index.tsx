@@ -66,6 +66,7 @@ import {
 } from './hosts';
 import { NewSandboxDialog } from './NewSandboxDialog';
 import {
+  isSandboxIn,
   pathNamespace,
   sandboxesQuery,
   sandboxPath,
@@ -91,15 +92,17 @@ export const FIRST_SANDBOX_YAML = `steps:
     run: node --version`;
 
 /**
- * Lists the named sandboxes of the host of a node, with what the host lacks
+ * Lists the named sandboxes of the selected namespace on the host of a node,
+ * or of every namespace of a node that lists none, with what the host lacks
  * to run one, and makes, stops, and deletes them. While workers manage the
  * sandboxes of their hosts too, it lists those of each host apart: those of
  * the server show at once, and those of a worker when it answers. It reads
  * them when it opens, when the user refreshes, after a stop or a deletion,
  * and every few seconds while one of them stops, and polls never otherwise.
  * On a host where Dagu never starts a sandbox, it offers neither a new
- * sandbox nor the YAML of a first one. Below, it lists the sign-ins of
- * agent CLIs of the selected namespace on each host.
+ * sandbox nor the YAML of a first one. Below, it lists the sandboxes of
+ * deleted namespaces and of those that only the host of a worker has, and the
+ * sign-ins of agent CLIs of the selected namespace on each host.
  */
 export default function SandboxesPage(): React.ReactElement {
   const { t, ts } = useI18n();
@@ -129,7 +132,9 @@ export default function SandboxesPage(): React.ReactElement {
   const query = { params: { query: { remoteNode } } };
   const list = useSandboxes(query);
   const check = useQuery('/sandboxes/check', query);
-  const sandboxes = list.data?.sandboxes ?? [];
+  const sandboxes = (list.data?.sandboxes ?? []).filter((sandbox) =>
+    isSandboxIn(sandbox, selected)
+  );
   const supported = useHostSupported(remoteNode, '', check.data?.supported);
   // A new sandbox goes to the server where Dagu starts sandboxes, unless its
   // check says it cannot run one, also while the check runs.
@@ -170,7 +175,7 @@ export default function SandboxesPage(): React.ReactElement {
   let content: React.ReactNode;
   if (workers.length > 0) {
     content = (
-      <SandboxTable namespacesListed={namespacesListed}>
+      <SandboxTable>
         {hosts.map((host) => (
           <HostRows
             key={host.id}
@@ -203,7 +208,7 @@ export default function SandboxesPage(): React.ReactElement {
     content = supported ? <FirstSandbox /> : null;
   } else {
     content = (
-      <SandboxTable namespacesListed={namespacesListed}>
+      <SandboxTable>
         <TableBody>
           <SandboxRows sandboxes={sandboxes} host="" {...rowsProps} />
         </TableBody>
@@ -213,22 +218,11 @@ export default function SandboxesPage(): React.ReactElement {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 basis-64">
-          <div className="flex items-center gap-2 empty:hidden">
-            <Title badge={<Badge variant="outline">{ts('Beta')}</Badge>}>
-              {t('navigation.sandboxes')}
-            </Title>
-          </div>
-          <p className="text-sm text-muted-foreground">
-            {workers.length > 0
-              ? ts(
-                  'Named sandboxes on the host of this server and on the hosts of its workers. The DAGs that use them describe their settings.'
-                )
-              : ts(
-                  'Named sandboxes on the host of this server. The DAGs that use them describe their settings.'
-                )}
-          </p>
+      <div className="flex flex-wrap items-center justify-between gap-3 desktop:hidden">
+        <div className="flex items-center gap-2">
+          <Title badge={<Badge variant="outline">{ts('Beta')}</Badge>}>
+            {t('navigation.sandboxes')}
+          </Title>
         </div>
         <PageControls className="flex items-center gap-2">
           {isAdmin && (supported || workerCanMake) && (
@@ -284,6 +278,17 @@ export default function SandboxesPage(): React.ReactElement {
         </div>
       )}
       {content}
+      {workers.length > 0 ? (
+        hosts.map((host) => (
+          <HostOtherSandboxes key={host.id} host={host} {...rowsProps} />
+        ))
+      ) : (
+        <OtherSandboxes
+          sandboxes={list.data?.sandboxes ?? []}
+          host=""
+          {...rowsProps}
+        />
+      )}
       <SignIns
         remoteNode={remoteNode}
         namespace={namespacesListed ? selected : ''}
@@ -325,12 +330,16 @@ export default function SandboxesPage(): React.ReactElement {
   );
 }
 
+// The columns of the table without that of the namespace: the name, the
+// state, the image, the size, the last use, the steps, the actions.
+const COLUMNS = 7;
+
 /** The table of sandboxes, whose bodies children give. */
 function SandboxTable({
-  namespacesListed,
+  showNamespace = false,
   children,
 }: {
-  namespacesListed: boolean;
+  showNamespace?: boolean;
   children: React.ReactNode;
 }): React.ReactElement {
   const { ts } = useI18n();
@@ -340,7 +349,7 @@ function SandboxTable({
         <TableHeader>
           <TableRow>
             <TableHead>{ts('Name')}</TableHead>
-            {namespacesListed && <TableHead>{ts('Namespace')}</TableHead>}
+            {showNamespace && <TableHead>{ts('Namespace')}</TableHead>}
             <TableHead className="w-[90px]">{ts('State')}</TableHead>
             <TableHead>{ts('Image')}</TableHead>
             <TableHead className="w-[80px] text-right">{ts('Size')}</TableHead>
@@ -388,12 +397,16 @@ function HostRows({
   onRetry: () => void;
 }): React.ReactElement {
   const { ts } = useI18n();
+  const { namespace: selected } = useNamespaces();
   const id = hostID(host);
   const list = useSandboxes(
     host.connected
       ? { params: { query: sandboxesQuery(props.remoteNode, id) } }
       : null,
     WORKER_HOST_READ
+  );
+  const sandboxes = (list.data?.sandboxes ?? []).filter((sandbox) =>
+    isSandboxIn(sandbox, selected)
   );
   const settings = useHostSettings(
     props.remoteNode,
@@ -410,17 +423,12 @@ function HostRows({
     void mutate();
     void readSettings();
   }, [reads, mutate, readSettings]);
-  const columns = props.namespacesListed ? 8 : 7;
   let body: React.ReactNode;
   if (!host.connected) {
-    body = (
-      <NoteRow columns={columns}>
-        {ts('No worker of this host is connected.')}
-      </NoteRow>
-    );
+    body = <NoteRow>{ts('No worker of this host is connected.')}</NoteRow>;
   } else if (list.error) {
     body = (
-      <NoteRow columns={columns}>
+      <NoteRow>
         <HostLoadError
           error={list.error}
           host={host.name}
@@ -433,18 +441,16 @@ function HostRows({
     );
   } else if (!list.data) {
     body = (
-      <NoteRow columns={columns}>
+      <NoteRow>
         <span role="status">{ts('Loading…')}</span>
       </NoteRow>
     );
-  } else if (list.data.sandboxes.length === 0) {
-    body = (
-      <NoteRow columns={columns}>{ts('No sandboxes on this host')}</NoteRow>
-    );
+  } else if (sandboxes.length === 0) {
+    body = <NoteRow>{ts('No sandboxes yet')}</NoteRow>;
   } else {
     body = (
       <SandboxRows
-        sandboxes={list.data.sandboxes}
+        sandboxes={sandboxes}
         host={id}
         hostName={host.name}
         {...props}
@@ -456,7 +462,7 @@ function HostRows({
       <TableRow className="bg-muted/40 hover:bg-muted/40">
         <th
           scope="rowgroup"
-          colSpan={columns}
+          colSpan={COLUMNS}
           className="px-2 py-1.5 text-left font-medium"
         >
           <span className="flex flex-wrap items-center gap-2">
@@ -521,16 +527,14 @@ function namesWorkers(host: SandboxHost): boolean {
 
 /** A row of the table that says something of a host. */
 function NoteRow({
-  columns,
   children,
 }: {
-  columns: number;
   children: React.ReactNode;
 }): React.ReactElement {
   return (
     <TableRow>
       <TableCell
-        colSpan={columns}
+        colSpan={COLUMNS}
         className="whitespace-normal text-muted-foreground"
       >
         {children}
@@ -539,11 +543,78 @@ function NoteRow({
   );
 }
 
+/** The OtherSandboxes of host, from the list that HostRows reads. */
+function HostOtherSandboxes({
+  host,
+  ...props
+}: RowsProps & { host: SandboxHost }): React.ReactElement | null {
+  const id = hostID(host);
+  const list = useQuery(
+    '/sandboxes',
+    host.connected
+      ? { params: { query: sandboxesQuery(props.remoteNode, id) } }
+      : null,
+    WORKER_HOST_READ
+  );
+  if (!list.data || list.error) return null;
+  return (
+    <OtherSandboxes
+      sandboxes={list.data.sandboxes}
+      host={id}
+      hostName={host.name}
+      {...props}
+    />
+  );
+}
+
+/**
+ * A table of those of sandboxes, all of host, whose namespace was deleted or
+ * is one of the host of a worker alone, with the namespace of each. It shows
+ * nothing when there are none.
+ */
+function OtherSandboxes({
+  sandboxes,
+  hostName,
+  ...props
+}: RowsProps & {
+  sandboxes: Sandbox[];
+  host: string;
+  hostName?: string;
+}): React.ReactElement | null {
+  const { ts } = useI18n();
+  const headingId = React.useId();
+  const others = sandboxes.filter((sandbox) => !isSandboxIn(sandbox, ''));
+  if (others.length === 0) return null;
+  return (
+    <section aria-labelledby={headingId} className="space-y-2">
+      <h2 id={headingId} className="text-sm font-semibold">
+        {ts('Other sandboxes')}{' '}
+        {hostName && (
+          <span className="break-all font-normal text-muted-foreground">
+            {hostName}
+          </span>
+        )}
+      </h2>
+      <SandboxTable showNamespace>
+        <TableBody>
+          <SandboxRows
+            sandboxes={others}
+            hostName={hostName}
+            showNamespace
+            {...props}
+          />
+        </TableBody>
+      </SandboxTable>
+    </section>
+  );
+}
+
 /** The rows of sandboxes, of host: the ID of the host of a worker, or ''. */
 function SandboxRows({
   sandboxes,
   host,
   hostName,
+  showNamespace,
   namespacesListed,
   remoteNode,
   rights,
@@ -553,6 +624,7 @@ function SandboxRows({
   sandboxes: Sandbox[];
   host: string;
   hostName?: string;
+  showNamespace?: boolean;
 }): React.ReactElement {
   const named = multiHost ? hostName : undefined;
   return (
@@ -562,6 +634,7 @@ function SandboxRows({
           key={`${pathNamespace(sandbox)}/${sandbox.name}`}
           sandbox={sandbox}
           host={host}
+          showNamespace={showNamespace}
           namespacesListed={namespacesListed}
           remoteNode={remoteNode}
           rights={rights(sandbox)}
@@ -580,6 +653,7 @@ function SandboxRows({
 function SandboxRow({
   sandbox,
   host,
+  showNamespace,
   namespacesListed,
   remoteNode,
   rights,
@@ -588,6 +662,7 @@ function SandboxRow({
 }: {
   sandbox: Sandbox;
   host: string;
+  showNamespace?: boolean;
   namespacesListed: boolean;
   remoteNode: string;
   rights: SandboxRights;
@@ -614,7 +689,7 @@ function SandboxRow({
           </Link>
         </div>
       </TableCell>
-      {namespacesListed && (
+      {showNamespace && (
         <TableCell className="whitespace-normal break-words text-muted-foreground">
           <div className="flex flex-wrap items-center gap-1.5">
             {sandbox.namespace}

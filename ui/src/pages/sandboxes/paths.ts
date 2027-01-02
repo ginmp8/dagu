@@ -152,6 +152,19 @@ export function targetOf(
 }
 
 /**
+ * Whether sandbox belongs to the namespace called namespace, or to any that
+ * the node has for an empty one, on a node that lists none. A deleted
+ * namespace, or one of the host of a worker alone, can have the same name.
+ */
+export function isSandboxIn(sandbox: Sandbox, namespace: string): boolean {
+  return (
+    !sandbox.deletedNamespaceId &&
+    !sandbox.hostNamespaceId &&
+    (!namespace || sandbox.namespace.toLowerCase() === namespace.toLowerCase())
+  );
+}
+
+/**
  * Whether sandbox, of the list of the host of target, is the one of
  * target.
  */
@@ -163,12 +176,7 @@ export function isSandboxOf(sandbox: Sandbox, target: SandboxTarget): boolean {
   if (target.hostNamespaceId) {
     return sandbox.hostNamespaceId === target.hostNamespaceId;
   }
-  return (
-    !sandbox.deletedNamespaceId &&
-    !sandbox.hostNamespaceId &&
-    (!target.namespace ||
-      sandbox.namespace.toLowerCase() === target.namespace.toLowerCase())
-  );
+  return isSandboxIn(sandbox, target.namespace);
 }
 
 /**

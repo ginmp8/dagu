@@ -53,7 +53,7 @@ type sandboxHostView struct {
 }
 
 // listSandboxes returns the named sandboxes of the host of the server and of
-// the hosts of its workers, as the Sandboxes page shows them. A host that
+// the hosts of its workers, in every namespace the caller sees. A host that
 // does not answer has an error and does not fail the read.
 func (svc *Service) listSandboxes(ctx context.Context) (map[string]any, error) {
 	resp, err := svc.api.ListSandboxHosts(ctx, daguapi.ListSandboxHostsRequestObject{})

@@ -187,6 +187,12 @@ export function useNavigationSections(): {
           text: t('navigation.skills'),
           icon: <FileText size={16} />,
         },
+        // The server serves the sandboxes of its own host.
+        remoteNode === 'local' && {
+          to: '/sandboxes',
+          text: t('navigation.sandboxes'),
+          icon: <Box size={16} />,
+        },
         canAccessGitSync && {
           to: '/files',
           text: t('navigation.files'),
@@ -275,12 +281,6 @@ export function useNavigationSections(): {
           to: '/screens',
           text: t('navigation.screens'),
           icon: <MonitorPlay size={16} />,
-        },
-        // The server serves the sandboxes of its own host.
-        remoteNode === 'local' && {
-          to: '/sandboxes',
-          text: t('navigation.sandboxes'),
-          icon: <Box size={16} />,
         },
         canViewAuditLogs && {
           to: '/audit-logs',

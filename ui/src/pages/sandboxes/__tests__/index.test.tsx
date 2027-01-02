@@ -14,6 +14,7 @@ import userEvent from '@/test/userEvent';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  NamespaceState,
   SandboxHostSettingSourceKind,
   SandboxState,
   UserRole,
@@ -660,12 +661,89 @@ describe('SandboxesPage', () => {
     await waitFor(() => expect(mutateList).toHaveBeenCalled());
   });
 
+  // The namespaces that the user can select, with the role in each, of which
+  // the first is selected.
+  function namespacesOf(
+    roles: Record<string, UserRole>
+  ): Partial<NamespaceContextValue> {
+    return {
+      namespace: Object.keys(roles)[0],
+      namespaces: Object.entries(roles).map(([name, role]) => ({
+        name,
+        displayName: name,
+        createdAt: '2026-01-01T00:00:00Z',
+        state: NamespaceState.active,
+        role,
+      })),
+    };
+  }
+
+  // The addresses of the sandboxes that container lists, in order.
+  function addressesIn(container: HTMLElement) {
+    return within(container)
+      .getAllByRole('link')
+      .map((link) => link.getAttribute('href'));
+  }
+
+  // The sandboxes of the selected namespace are in the first table.
+  function ownTable() {
+    return screen.getAllByRole('table')[0]!;
+  }
+
+  function otherSandboxes(name = 'Other sandboxes') {
+    return screen.queryByRole('region', { name });
+  }
+
+  // The user can see a namespace, such as a new one, before the selector has
+  // it. Its sandboxes are in use like any other.
+  it('lists the sandboxes of the selected namespace alone', () => {
+    answer([
+      sandbox('dev'),
+      sandbox('dev', { namespace: 'new' }),
+      sandbox('build', { namespace: 'team' }),
+      sandbox('dev', { namespace: 'team' }),
+    ]);
+    renderPage(
+      'local',
+      namespacesOf({ team: UserRole.admin, default: UserRole.admin })
+    );
+
+    expect(addressesIn(ownTable())).toEqual([
+      '/sandboxes/build?remoteNode=local&namespace=team',
+      '/sandboxes/dev?remoteNode=local&namespace=team',
+    ]);
+    expect(
+      screen.queryByRole('columnheader', { name: 'Namespace' })
+    ).toBeNull();
+    expect(otherSandboxes()).toBeNull();
+    // The limits of the host count the sandboxes of the other namespaces too.
+    expect(screen.getByText('All namespaces')).toBeVisible();
+  });
+
+  // The server lists those of a deleted namespace only to a user with a role
+  // in every namespace.
+  it('shows the sandboxes of the one namespace of a user, or how to make a first one', () => {
+    session.role = UserRole.viewer;
+    const team = namespacesOf({ team: UserRole.operator });
+    answer([sandbox('dev', { namespace: 'team' })]);
+    renderPage('local', team);
+    expect(addressesIn(ownTable())).toEqual([
+      '/sandboxes/dev?remoteNode=local&namespace=team',
+    ]);
+    expect(otherSandboxes()).toBeNull();
+    cleanup();
+
+    answer([]);
+    renderPage('local', team);
+    expect(screen.getByText('No sandboxes yet')).toBeVisible();
+    expect(otherSandboxes()).toBeNull();
+  });
+
   // A namespace delete leaves the sandboxes of the namespace, which a user
-  // with a role in every namespace stops and deletes with that role. The
-  // page and its dialog tell them from those of a namespace created again
-  // under the same name, and the request names the deleted namespace by its
-  // ID.
-  it('links and stops a sandbox of a deleted namespace by its ID', async () => {
+  // with a role in every namespace stops and deletes with that role. They are
+  // in no namespace to select, also not in one created again under the same
+  // name, and the request names the deleted namespace by its ID.
+  it('lists and stops a sandbox of a deleted namespace apart', async () => {
     const deletedNamespaceId = '0b6d1a3e-5c1f-4e7a-9d0b-2f8c1e6a7b3d';
     answer([
       sandbox('dev', { namespace: 'team', state: SandboxState.running }),
@@ -677,31 +755,19 @@ describe('SandboxesPage', () => {
     ]);
     const POST = vi.fn().mockResolvedValue({ response: { status: 204 } });
     useClientMock.mockReturnValue({ POST, DELETE: vi.fn() });
-    renderPage('local', {
-      namespaces: ['default', 'team'].map(
-        (name) =>
-          ({
-            name,
-            displayName: '',
-            state: 'active',
-            role: UserRole.admin,
-          }) as never
-      ),
-    });
+    renderPage('local', namespacesOf({ team: UserRole.admin }));
 
-    const [, created, deleted] = screen.getAllByRole('row');
-    expect(within(created!).queryByText('Deleted')).toBeNull();
-    expect(within(created!).getByRole('link', { name: 'dev' })).toHaveAttribute(
-      'href',
-      '/sandboxes/dev?remoteNode=local&namespace=team'
-    );
-    within(deleted!).getByText('Deleted');
-    expect(within(deleted!).getByRole('link', { name: 'dev' })).toHaveAttribute(
-      'href',
-      `/sandboxes/dev?remoteNode=local&deletedNamespace=${deletedNamespaceId}`
-    );
+    expect(addressesIn(ownTable())).toEqual([
+      '/sandboxes/dev?remoteNode=local&namespace=team',
+    ]);
+    const deleted = otherSandboxes()!;
+    within(deleted).getByText('team');
+    within(deleted).getByText('Deleted');
+    expect(addressesIn(deleted)).toEqual([
+      `/sandboxes/dev?remoteNode=local&deletedNamespace=${deletedNamespaceId}`,
+    ]);
     await userEvent.click(
-      within(deleted!).getByRole('button', { name: 'Actions for dev' })
+      within(deleted).getByRole('button', { name: 'Actions for dev' })
     );
     expect(
       screen.getAllByRole('menuitem').map((item) => item.textContent)
@@ -717,6 +783,56 @@ describe('SandboxesPage', () => {
         query: { remoteNode: 'local' },
       },
     });
+  });
+
+  it('lists every sandbox of a node that lists no namespaces', () => {
+    const deletedNamespaceId = '0b6d1a3e-5c1f-4e7a-9d0b-2f8c1e6a7b3d';
+    answer([
+      sandbox('dev'),
+      sandbox('build', { namespace: 'team' }),
+      sandbox('dev', { namespace: 'team', deletedNamespaceId }),
+    ]);
+    renderPage('edge-1');
+
+    expect(addressesIn(ownTable())).toEqual([
+      '/sandboxes/dev?remoteNode=edge-1',
+      '/sandboxes/build?remoteNode=edge-1',
+    ]);
+    expect(addressesIn(otherSandboxes()!)).toEqual([
+      `/sandboxes/dev?remoteNode=edge-1&deletedNamespace=${deletedNamespaceId}`,
+    ]);
+    expect(screen.queryByText('All namespaces')).toBeNull();
+  });
+
+  // A namespace of the host of a worker alone can have the name of one of the
+  // server.
+  it('lists the other sandboxes of each host apart', () => {
+    const hostNamespaceId = '7c1f2e3d-4b5a-6978-8a9b-0c1d2e3f4a5b';
+    answerHosts([SERVER_HOST, host('gpu-1')], {
+      server: [
+        sandbox('dev', { namespace: 'team' }),
+        sandbox('dev', { namespace: 'default' }),
+      ],
+      'gpu-1': [sandbox('train', { namespace: 'team', hostNamespaceId })],
+    });
+    renderPage(
+      'local',
+      namespacesOf({ team: UserRole.admin, default: UserRole.admin })
+    );
+
+    const [server, gpu] = within(ownTable())
+      .getAllByRole('rowgroup')
+      .slice(1) as HTMLElement[];
+    expect(addressesIn(server!)).toEqual([
+      '/sandboxes/dev?remoteNode=local&namespace=team',
+    ]);
+    within(gpu!).getByText('No sandboxes yet');
+    expect(otherSandboxes('Other sandboxes server')).toBeNull();
+    const other = otherSandboxes('Other sandboxes gpu-1')!;
+    within(other).getByText('Host only');
+    expect(addressesIn(other)).toEqual([
+      `/sandboxes/train?remoteNode=local&host=gpu-1&hostNamespace=${hostNamespaceId}`,
+    ]);
   });
 
   it('shows why the server refused a stop', async () => {

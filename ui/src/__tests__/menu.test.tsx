@@ -408,7 +408,6 @@ describe('sidebar menu', () => {
         Monitor: [
           ['System Status', '/system-status'],
           ['Worker Screens', '/screens'],
-          ['Sandboxes', '/sandboxes'],
           ['Audit Logs', '/audit-logs'],
         ],
         Shared: [
@@ -441,6 +440,7 @@ describe('sidebar menu', () => {
           ['Artifacts', '/artifacts'],
           ['Wiki', '/wiki'],
           ['Skills', '/skills'],
+          ['Sandboxes', '/sandboxes'],
           ['Files', '/files'],
         ],
         Configure: [
@@ -533,6 +533,7 @@ describe('sidebar menu', () => {
 
   it.each([
     ['/integrations', 'AI agents', '/integrations?connect=agent'],
+    ['/sandboxes', 'Sandboxes', '/sandboxes'],
     ['/notifications', 'Notifications', '/notifications'],
     [
       '/notification-channels',

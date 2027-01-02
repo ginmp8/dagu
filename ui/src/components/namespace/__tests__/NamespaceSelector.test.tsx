@@ -433,14 +433,34 @@ describe('NamespaceSelector', () => {
     );
   });
 
+  // A sandbox belongs to one namespace, also one that was deleted, and another
+  // can have one of the same name.
+  it.each([
+    ['/sandboxes', '/sandboxes'],
+    ['/sandboxes?remoteNode=local', '/sandboxes?remoteNode=local'],
+    ['/sandboxes/dev', '/sandboxes'],
+    ['/Sandboxes/dev', '/sandboxes'],
+    ['/sandboxes/dev?deletedNamespace=0b6d1a3e', '/sandboxes'],
+    ['/sandboxes/dev?namespace=ops', '/sandboxes?namespace=infra'],
+    [
+      '/sandboxes/dev?remoteNode=edge-9&namespace=ops',
+      '/sandboxes?remoteNode=edge-9&namespace=infra',
+    ],
+  ])('leads from %s to the list of sandboxes %s', async (page, next) => {
+    const { selectNamespace } = renderSelector(page);
+    await choose('Infrastructure Team');
+
+    await waitFor(() => expect(selectNamespace).toHaveBeenCalledWith('infra'));
+    expect(location()).toBe(next);
+    expect(clientGET).not.toHaveBeenCalled();
+  });
+
   // These pages are the same in every namespace, so staying on one would look
-  // as if nothing was switched. The list of sandboxes also shows the sign-ins
-  // of the namespace, and the rules beside the channels are those of it.
+  // as if nothing was switched. The rules beside the channels are those of
+  // the namespace.
   it.each([
     ['/calendars/jp', '/'],
     ['/license', '/'],
-    ['/sandboxes', '/sandboxes'],
-    ['/Sandboxes', '/Sandboxes'],
     ['/notification-channels', '/notification-rules'],
     ['/Notification-Channels/', '/notification-rules'],
   ])('leads from %s of the server to %s', async (page, next) => {

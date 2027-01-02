@@ -5,6 +5,7 @@ import { SlidersHorizontal } from 'lucide-react';
 import React from 'react';
 import { Button } from '@/components/ui/button';
 import { useIsAdmin } from '@/contexts/AuthContext';
+import { useNamespaces } from '@/contexts/NamespaceContext';
 import { useQuery } from '@/hooks/api';
 import { useI18n } from '@/i18n/I18nProvider';
 import { getQueryErrorMessage } from '@/lib/queryErrors';
@@ -47,14 +48,14 @@ export function useHostSettings(
 }
 
 /**
- * One quiet line with what the sandboxes of a host use of each limit, and
- * what becomes of unused ones. For an admin, the disk opens the dialog of
- * what takes it, and a button the dialog of the settings. host is the ID
- * of the host of a worker, or empty for the server's, and hostName names it
- * where the page shows more than one host. onSaved gets the settings that a
- * save gave, and onStale asks for a read of the settings, which can have
- * changed on the host: when the disk opens, after a deletion there, and
- * after a save whose answer the worker lost.
+ * One quiet line with what the sandboxes of a host, those of all namespaces,
+ * use of each limit, and what becomes of unused ones. For an admin, the disk
+ * opens the dialog of what takes it, and a button the dialog of the settings.
+ * host is the ID of the host of a worker, or empty for the server's, and
+ * hostName names it where the page shows more than one host. onSaved gets the
+ * settings that a save gave, and onStale asks for a read of the settings,
+ * which can have changed on the host: when the disk opens, after a deletion
+ * there, and after a save whose answer the worker lost.
  */
 export function HostSettingsLine({
   remoteNode,
@@ -75,6 +76,7 @@ export function HostSettingsLine({
 }): React.ReactElement | null {
   const { ts } = useI18n();
   const isAdmin = useIsAdmin();
+  const namespacesListed = useNamespaces().namespace !== '';
   const [editing, setEditing] = React.useState(false);
   const [viewingDisk, setViewingDisk] = React.useState(false);
   if (!settings) {
@@ -93,6 +95,9 @@ export function HostSettingsLine({
   // Keyed apart from their texts, so that the button of the disk stays the
   // same element, which gets the focus back, while its figure changes.
   const items = [
+    ...(namespacesListed
+      ? [{ key: 'namespaces', text: ts('All namespaces') }]
+      : []),
     {
       key: 'memory',
       text: usage(ts, ts('Memory'), settings.maxMemory, 'GiB'),

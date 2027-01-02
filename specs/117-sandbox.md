@@ -1367,9 +1367,9 @@ The UI shows the named sandboxes on the host of the server and on the hosts of
 
 | Place | Content |
 | --- | --- |
-| The page **Sandboxes**, for each sandbox | Its name, namespace, state, image, size, last use, links to the runs that use it now, and a mark when its kept files [may lack changes](#after-a-crash) |
+| The page **Sandboxes**, for each [sandbox of the selected namespace](#sandboxes-of-the-selected-namespace) | Its name, state, image, size, last use, links to the runs that use it now, and a mark when its kept files [may lack changes](#after-a-crash) |
 | The page **Sandboxes**, for each host | Which agent CLIs have a [namespace sign-in](#sign-in-for-a-namespace) for the selected namespace. When the host cannot run a sandbox: what is missing, and the commands that add it. The [settings of the host](#settings-of-a-host) and what takes its disk, unless Dagu can never run a sandbox there. |
-| The page of a sandbox | The same facts about the sandbox, its CPUs, memory and disk, why its kept files may lack changes, the digest of the image, the YAML that uses the sandbox in a DAG, and a terminal |
+| The page of a sandbox | The same facts about the sandbox, its namespace, CPUs, memory and disk, why its kept files may lack changes, the digest of the image, the YAML that uses the sandbox in a DAG, and a terminal |
 | The details of a step | The sandbox of the step, what it refused, and a sign-in that is missing. See [Details of a step](#details-of-a-step). |
 | The page of a DAG | A sign-in that is missing, before a run. See [Notice before a run](#notice-before-a-run). |
 | The form of a step in the editor | Where the step runs. See [Form of a step](#form-of-a-step). |
@@ -1378,6 +1378,23 @@ The UI shows the named sandboxes on the host of the server and on the hosts of
 The pages change no settings of a single sandbox, because the DAG describes them. They read the sandboxes
 when a person opens them or does something there. Only while a sandbox is stopping do they refresh by
 themselves, every 5 seconds.
+
+### Sandboxes of the selected namespace
+
+The page **Sandboxes** is in the sidebar under **Resources**. It lists the sandboxes of the selected
+namespace. For a remote node that lists no namespaces for the person, it lists those of all namespaces.
+
+Some sandboxes belong to a namespace that nobody can select:
+
+- a deleted one, also when a new namespace has its name
+- one that only the host of a worker has
+
+The page shows these in the list **Other sandboxes**, with the namespace of each, to a person who can
+[see](#rights) them. The person can stop and delete them there with the same rights as elsewhere. The
+sandboxes of a namespace that is being deleted are in neither list until the delete finishes.
+
+When a person selects another namespace, the page lists the sandboxes of that one. From the page of a
+sandbox, the UI then goes to the page **Sandboxes**.
 
 ### Rights
 
@@ -1564,7 +1581,7 @@ the coordinators accept can answer for any host, also for a terminal or a sign-i
 ### Settings of a host
 
 For each host, the page **Sandboxes** shows the memory, the CPUs and the disk that its sandboxes use, each
-with its limit, and when Dagu deletes an unused sandbox.
+with its limit, and when Dagu deletes an unused sandbox. These figures count the sandboxes of all namespaces.
 
 An admin can change the [settings](#configuration) in a dialog. It has the limits, the defaults of a new
 sandbox, and the days after which Dagu deletes an unused sandbox.

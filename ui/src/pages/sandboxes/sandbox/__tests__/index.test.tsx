@@ -822,24 +822,34 @@ describe('SandboxPage', () => {
     }
   );
 
-  // Back to sandboxes opens this list from the page that a link opened.
-  it('lists the sandboxes of the node that its address names', async () => {
-    answer([sandbox('dev'), sandbox('dev', { namespace: 'payments' })], {
-      node: 'local',
-      namespaces: { local: ['default', 'payments'] },
-    });
-    renderApp('/sandboxes?remoteNode=local', { node: 'edge-1' });
-
-    await waitFor(() =>
-      expect(
-        screen
-          .getAllByRole('link', { name: 'dev' })
-          .map((link) => link.getAttribute('href'))
-      ).toEqual([
-        '/sandboxes/dev?remoteNode=local&namespace=default',
-        '/sandboxes/dev?remoteNode=local&namespace=payments',
-      ])
+  // A link to a sandbox selects its namespace, so the list that the page
+  // leads back to has that sandbox, and not the one of the same name in the
+  // namespace selected before.
+  it('leads back to the list of the node and namespace of the sandbox', async () => {
+    answer(
+      [
+        sandbox('dev'),
+        sandbox('dev', { namespace: 'payments', image: 'img-payments' }),
+      ],
+      {
+        node: 'local',
+        namespaces: { local: ['default', 'payments'] },
+      }
     );
+    renderApp('/sandboxes/dev?remoteNode=local&namespace=payments', {
+      node: 'edge-1',
+    });
+    expect(await screen.findByText('img-payments')).toBeVisible();
+
+    await userEvent.click(
+      screen.getByRole('link', { name: 'Back to sandboxes' })
+    );
+
+    expect(
+      (await screen.findAllByRole('link', { name: 'dev' })).map((link) =>
+        link.getAttribute('href')
+      )
+    ).toEqual(['/sandboxes/dev?remoteNode=local&namespace=payments']);
     expect(screen.getByRole('status', { name: 'node' })).toHaveTextContent(
       'local'
     );

@@ -9,8 +9,6 @@ export const sandboxMessages = defineMessages({
     Beta: 'Beta',
     "Couldn't load the sandboxes": "Couldn't load the sandboxes",
     Image: 'Image',
-    'Named sandboxes on the host of this server. The DAGs that use them describe their settings.':
-      'Named sandboxes on the host of this server. The DAGs that use them describe their settings.',
     'Open terminal': 'Open terminal',
     'Read the sandboxes and check the host again':
       'Read the sandboxes and check the host again',
@@ -23,6 +21,8 @@ export const sandboxMessages = defineMessages({
     'Each sandboxed step fails here.': 'Each sandboxed step fails here.',
     'Copy the commands': 'Copy the commands',
     'No sandboxes yet': 'No sandboxes yet',
+    'Other sandboxes': 'Other sandboxes',
+    'All namespaces': 'All namespaces',
     'A step that names a sandbox makes it when it first runs, and the steps that name it later share it:':
       'A step that names a sandbox makes it when it first runs, and the steps that name it later share it:',
     'Delete sandbox {name}': 'Delete sandbox {name}',
@@ -73,13 +73,10 @@ export const sandboxMessages = defineMessages({
       'Names of sandboxes have 1 to 63 lowercase letters, digits, and -, starting with a letter or a digit.',
     'Create sandbox {name}': 'Create sandbox {name}',
     'Open the sandbox to sign in': 'Open the sandbox to sign in',
-    'Named sandboxes on the host of this server and on the hosts of its workers. The DAGs that use them describe their settings.':
-      'Named sandboxes on the host of this server and on the hosts of its workers. The DAGs that use them describe their settings.',
     'This server': 'This server',
     'Cannot run sandboxes': 'Cannot run sandboxes',
     'No worker of this host is connected.':
       'No worker of this host is connected.',
-    'No sandboxes on this host': 'No sandboxes on this host',
     '{host} did not answer in time.': '{host} did not answer in time.',
     'The host {host} cannot run a sandbox':
       'The host {host} cannot run a sandbox',
@@ -224,8 +221,6 @@ export const sandboxMessages = defineMessages({
     Beta: 'Beta',
     "Couldn't load the sandboxes": '无法加载沙箱',
     Image: '镜像',
-    'Named sandboxes on the host of this server. The DAGs that use them describe their settings.':
-      '此服务器所在主机上的命名沙箱。它们的设置由使用它们的 DAG 描述。',
     'Open terminal': '打开终端',
     'Read the sandboxes and check the host again': '重新读取沙箱并再次检查主机',
     Deleted: '已删除',
@@ -237,6 +232,8 @@ export const sandboxMessages = defineMessages({
     'Each sandboxed step fails here.': '这里的每个沙箱步骤都会失败。',
     'Copy the commands': '复制命令',
     'No sandboxes yet': '还没有沙箱',
+    'Other sandboxes': '其他沙箱',
+    'All namespaces': '所有命名空间',
     'A step that names a sandbox makes it when it first runs, and the steps that name it later share it:':
       '指定沙箱名称的步骤会在首次运行时创建它，之后指定同一名称的步骤会共享它：',
     'Delete sandbox {name}': '删除沙箱 {name}',
@@ -286,12 +283,9 @@ export const sandboxMessages = defineMessages({
       '沙箱名称由 1 到 63 个小写字母、数字和 - 组成，以字母或数字开头。',
     'Create sandbox {name}': '创建沙箱 {name}',
     'Open the sandbox to sign in': '打开沙箱以登录',
-    'Named sandboxes on the host of this server and on the hosts of its workers. The DAGs that use them describe their settings.':
-      '此服务器所在主机及其 Worker 所在主机上的命名沙箱。它们的设置由使用它们的 DAG 描述。',
     'This server': '此服务器',
     'Cannot run sandboxes': '无法运行沙箱',
     'No worker of this host is connected.': '此主机没有已连接的 Worker。',
-    'No sandboxes on this host': '此主机上没有沙箱',
     '{host} did not answer in time.': '{host} 未能及时响应。',
     'The host {host} cannot run a sandbox': '主机 {host} 无法运行沙箱',
     'Its workers take no sandboxed step until it has what is missing.':
@@ -431,8 +425,6 @@ export const sandboxMessages = defineMessages({
     Beta: 'ベータ',
     "Couldn't load the sandboxes": 'サンドボックスを読み込めませんでした',
     Image: 'イメージ',
-    'Named sandboxes on the host of this server. The DAGs that use them describe their settings.':
-      'このサーバーのホストにある名前付きサンドボックスです。設定は、それを使う DAG に記述します。',
     'Open terminal': 'ターミナルを開く',
     'Read the sandboxes and check the host again':
       'サンドボックスを読み直し、ホストを再確認する',
@@ -447,6 +439,8 @@ export const sandboxMessages = defineMessages({
       'サンドボックスを使うステップはここですべて失敗します。',
     'Copy the commands': 'コマンドをコピー',
     'No sandboxes yet': 'サンドボックスはまだありません',
+    'Other sandboxes': 'その他のサンドボックス',
+    'All namespaces': 'すべての名前空間',
     'A step that names a sandbox makes it when it first runs, and the steps that name it later share it:':
       'サンドボックスの名前を指定したステップが最初の実行時にそれを作成し、後で同じ名前を指定したステップはそれを共有します：',
     'Delete sandbox {name}': 'サンドボックス {name} を削除',
@@ -498,13 +492,10 @@ export const sandboxMessages = defineMessages({
       'サンドボックスの名前は、小文字、数字、- の 1〜63 文字で、先頭は文字か数字です。',
     'Create sandbox {name}': 'サンドボックス {name} を作成',
     'Open the sandbox to sign in': 'サンドボックスを開いてサインイン',
-    'Named sandboxes on the host of this server and on the hosts of its workers. The DAGs that use them describe their settings.':
-      'このサーバーのホストと、そのワーカーのホストにある名前付きサンドボックスです。設定は、それを使う DAG に記述します。',
     'This server': 'このサーバー',
     'Cannot run sandboxes': 'サンドボックスを実行できません',
     'No worker of this host is connected.':
       'このホストのワーカーは接続されていません。',
-    'No sandboxes on this host': 'このホストにサンドボックスはありません',
     '{host} did not answer in time.':
       '{host} から時間内に応答がありませんでした。',
     'The host {host} cannot run a sandbox':
@@ -651,8 +642,6 @@ export const sandboxMessages = defineMessages({
     Beta: 'Beta',
     "Couldn't load the sandboxes": 'Die Sandboxes konnten nicht geladen werden',
     Image: 'Image',
-    'Named sandboxes on the host of this server. The DAGs that use them describe their settings.':
-      'Benannte Sandboxes auf dem Host dieses Servers. Ihre Einstellungen beschreiben die DAGs, die sie verwenden.',
     'Open terminal': 'Terminal öffnen',
     'Read the sandboxes and check the host again':
       'Sandboxes neu lesen und den Host erneut prüfen',
@@ -667,6 +656,8 @@ export const sandboxMessages = defineMessages({
       'Jeder Schritt mit Sandbox schlägt hier fehl.',
     'Copy the commands': 'Befehle kopieren',
     'No sandboxes yet': 'Noch keine Sandboxes',
+    'Other sandboxes': 'Weitere Sandboxes',
+    'All namespaces': 'Alle Namespaces',
     'A step that names a sandbox makes it when it first runs, and the steps that name it later share it:':
       'Ein Schritt, der eine Sandbox benennt, erstellt sie bei seiner ersten Ausführung, und spätere Schritte mit demselben Namen teilen sie:',
     'Delete sandbox {name}': 'Sandbox {name} löschen',
@@ -718,13 +709,10 @@ export const sandboxMessages = defineMessages({
       'Namen von Sandboxes haben 1 bis 63 Kleinbuchstaben, Ziffern und -, beginnend mit einem Buchstaben oder einer Ziffer.',
     'Create sandbox {name}': 'Sandbox {name} erstellen',
     'Open the sandbox to sign in': 'Sandbox zum Anmelden öffnen',
-    'Named sandboxes on the host of this server and on the hosts of its workers. The DAGs that use them describe their settings.':
-      'Benannte Sandboxes auf dem Host dieses Servers und auf den Hosts seiner Worker. Ihre Einstellungen beschreiben die DAGs, die sie verwenden.',
     'This server': 'Dieser Server',
     'Cannot run sandboxes': 'Kann keine Sandboxes ausführen',
     'No worker of this host is connected.':
       'Kein Worker dieses Hosts ist verbunden.',
-    'No sandboxes on this host': 'Keine Sandboxes auf diesem Host',
     '{host} did not answer in time.':
       '{host} hat nicht rechtzeitig geantwortet.',
     'The host {host} cannot run a sandbox':
@@ -872,8 +860,6 @@ export const sandboxMessages = defineMessages({
     Beta: 'Bêta',
     "Couldn't load the sandboxes": 'Impossible de charger les bacs à sable',
     Image: 'Image',
-    'Named sandboxes on the host of this server. The DAGs that use them describe their settings.':
-      'Bacs à sable nommés sur l’hôte de ce serveur. Les DAG qui les utilisent décrivent leurs réglages.',
     'Open terminal': 'Ouvrir un terminal',
     'Read the sandboxes and check the host again':
       'Relire les bacs à sable et vérifier de nouveau l’hôte',
@@ -888,6 +874,8 @@ export const sandboxMessages = defineMessages({
       'Chaque étape en bac à sable échoue ici.',
     'Copy the commands': 'Copier les commandes',
     'No sandboxes yet': 'Aucun bac à sable pour l’instant',
+    'Other sandboxes': 'Autres bacs à sable',
+    'All namespaces': 'Tous les espaces de noms',
     'A step that names a sandbox makes it when it first runs, and the steps that name it later share it:':
       'Une étape qui nomme un bac à sable le crée à sa première exécution, et les étapes qui le nomment ensuite le partagent\u00a0:',
     'Delete sandbox {name}': 'Supprimer le bac à sable {name}',
@@ -938,13 +926,10 @@ export const sandboxMessages = defineMessages({
       'Les noms des bacs à sable ont 1 à 63 lettres minuscules, chiffres et -, en commençant par une lettre ou un chiffre.',
     'Create sandbox {name}': 'Créer le bac à sable {name}',
     'Open the sandbox to sign in': 'Ouvrir le bac à sable pour se connecter',
-    'Named sandboxes on the host of this server and on the hosts of its workers. The DAGs that use them describe their settings.':
-      'Bacs à sable nommés sur l’hôte de ce serveur et sur les hôtes de ses Workers. Les DAG qui les utilisent décrivent leurs réglages.',
     'This server': 'Ce serveur',
     'Cannot run sandboxes': 'Ne peut pas exécuter de bacs à sable',
     'No worker of this host is connected.':
       'Aucun Worker de cet hôte n’est connecté.',
-    'No sandboxes on this host': 'Aucun bac à sable sur cet hôte',
     '{host} did not answer in time.': '{host} n’a pas répondu à temps.',
     'The host {host} cannot run a sandbox':
       'L’hôte {host} ne peut pas exécuter de bac à sable',

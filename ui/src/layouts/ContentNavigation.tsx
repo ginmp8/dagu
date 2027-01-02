@@ -10,6 +10,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { useConfig } from '@/contexts/ConfigContext';
 import { linkedNamespace, namespaceLink } from '@/lib/namespace';
+import { remoteNodeQuery } from '@/lib/remoteNode';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/i18n/I18nProvider';
 import { translate, type TranslationKey } from '@/i18n/messages';
@@ -91,12 +92,6 @@ function decodePathSegment(segment: string): string {
   } catch {
     return segment;
   }
-}
-
-// The query that keeps the remote node that a page's link names, or none.
-function remoteNodeQuery(search: string): string {
-  const remoteNode = new URLSearchParams(search).get('remoteNode');
-  return remoteNode ? `?remoteNode=${encodeURIComponent(remoteNode)}` : '';
 }
 
 function humanizePathSegment(segment: string): string {
@@ -208,8 +203,8 @@ export function getBreadcrumbItems(
   }
 
   if (segments[0] === 'sandboxes') {
-    // The list holds the sandboxes of every namespace of a node. The query
-    // of a sandbox's page names its node and namespace.
+    // The list shows the selected namespace, so its link keeps only the node
+    // of the address of a sandbox.
     items.push({
       label: t('navigation.sandboxes'),
       to: `/sandboxes${remoteNodeQuery(search)}`,

@@ -12,6 +12,7 @@ import {
   showsNamespaceResource,
 } from '@/lib/namespace';
 import { isServerPage } from '@/lib/pageScope';
+import { remoteNodeQuery } from '@/lib/remoteNode';
 import { normalizeWikiPagePathFromURL } from '@/pages/wiki/lib/wiki-page-url';
 
 type Client = ReturnType<typeof useClient>;
@@ -26,9 +27,7 @@ const QUEUE_PAGE = /^\/queues\/([^/]+)\/?$/;
 const CONNECTION_PAGE = /^\/connections\/([^/]+)\/?$/;
 const RUN_PAGE = /^\/(dag-runs\/[^/]+\/[^/]+|backfills\/[^/]+)/;
 const VIEW_PAGE = /^\/views\/[^/]/;
-// A page of the server that also shows the sign-ins of the namespace, or one
-// sandbox of it.
-const SANDBOX_PAGE = /^\/sandboxes(\/|$)/i;
+const SANDBOX_PAGE = /^\/sandboxes\/[^/]/i;
 const CHANNELS_PAGE = /^\/notification-channels\/?$/i;
 
 function decoded(segment: string): string {
@@ -148,6 +147,10 @@ async function matchingPage(
   if (RUN_PAGE.test(pathname)) {
     return '/dag-runs';
   }
+  if (SANDBOX_PAGE.test(pathname)) {
+    // The page may read another node than the one of the sidebar.
+    return `/sandboxes${remoteNodeQuery(search)}`;
+  }
   // A saved view's ID is its own namespace's, and the overview opens views.
   if (VIEW_PAGE.test(pathname)) {
     return '/';
@@ -157,7 +160,7 @@ async function matchingPage(
   if (CHANNELS_PAGE.test(pathname)) {
     return '/notification-rules';
   }
-  if (isServerPage(pathname) && !SANDBOX_PAGE.test(pathname)) {
+  if (isServerPage(pathname)) {
     return '/';
   }
   return `${pathname}${search}`;
