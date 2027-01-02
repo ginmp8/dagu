@@ -3321,6 +3321,17 @@ func (s *serviceImpl) Move(ctx context.Context, oldID, newID, message string, fo
 		}
 	}
 
+	// The move publishes the file at the new path, or makes one there.
+	if isDAGDirKind(oldState.Kind) {
+		elsewhere, err := s.ownedElsewhere(ctx, newID+fileExtension)
+		if err != nil {
+			return nil, err
+		}
+		if elsewhere {
+			return nil, &ValidationError{Field: "newItemId", Message: "destination belongs to another namespace or to the library"}
+		}
+	}
+
 	// Read through the no-follow path before changing local or Git state.
 	checkedAt := time.Now()
 	content, fileInfo, readErr := s.readItemFileInfo(oldID, oldState.Kind, oldLocalPath)

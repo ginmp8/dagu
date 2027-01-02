@@ -486,6 +486,46 @@ func TestNewFilesOfAnotherNamespace(t *testing.T) {
 	assert.NotContains(t, status.Items, "lib/shared")
 }
 
+// A move of an item whose file is gone publishes the file at the new name, and
+// any other move makes a file there. Both refuse a path that belongs to
+// another namespace or to the library.
+func TestMoveToPathOfAnotherNamespace(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		newID string
+		// renamed removes the file of the item first, as a rename on disk does.
+		renamed bool
+	}{
+		"RenamedToItsDAG":  {newID: "weather", renamed: true},
+		"RenamedToLibrary": {newID: "lib/shared", renamed: true},
+		"IntoLibrary":      {newID: "lib/etl"},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			env := newPullExternalPushTest(t, []pullExternalTestFile{{path: "etl.yaml", content: "steps: []\n"}})
+			writeLocalFile(t, env.dagsDir, "weather.yaml", "steps: []\n", 0o644)
+			writeLocalFile(t, env.dagsDir, "lib/shared.yaml", "steps: []\n", 0o644)
+			svc, runInPlace := withNamespaces(t, env)
+			runInPlace("weather.yaml")
+			if tt.renamed {
+				require.NoError(t, os.Remove(filepath.Join(env.dagsDir, "etl.yaml")))
+			}
+			_, err := svc.GetStatus(env.ctx)
+			require.NoError(t, err)
+
+			_, err = svc.Move(env.ctx, "etl", tt.newID, "", false)
+
+			var validation *gitsync.ValidationError
+			require.ErrorAs(t, err, &validation)
+			assert.Equal(t, "destination belongs to another namespace or to the library", validation.Message)
+			assertPullExternalHeadFileMissing(t, env.remoteRepo, tt.newID+".yaml")
+		})
+	}
+}
+
 // A pull that brings a file at the path of a new file makes a conflict. The
 // new file was never synced, as the diff and the preview say, so that only
 // those who may read it see its text.

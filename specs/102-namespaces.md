@@ -831,6 +831,9 @@ Git sync decides the same way, at that moment, whether it lists a new file for t
 change returns, and for each publish. A publish that names a new file that Git sync does not list fails and says
 why. Over REST it fails with `400`, and the next status looks for new files again.
 
+A move to a path that belongs to another namespace or to the library fails too, over REST with `400`, whether or
+not a file is there.
+
 The status names these files in `newFiles`: `sameName` holds the groups of files of one name, and `unreadable`
 the folders, each ending in `/`, and the files that cannot be read. `dagu sync status` and
 `dagu sync publish --all` print them, and the publish goes on with the other items.
