@@ -11,6 +11,7 @@ import {
   namespaceLink,
   showsNamespaceResource,
 } from '@/lib/namespace';
+import { isServerPage } from '@/lib/pageScope';
 import { normalizeWikiPagePathFromURL } from '@/pages/wiki/lib/wiki-page-url';
 
 type Client = ReturnType<typeof useClient>;
@@ -25,6 +26,10 @@ const QUEUE_PAGE = /^\/queues\/([^/]+)\/?$/;
 const CONNECTION_PAGE = /^\/connections\/([^/]+)\/?$/;
 const RUN_PAGE = /^\/(dag-runs\/[^/]+\/[^/]+|backfills\/[^/]+)/;
 const VIEW_PAGE = /^\/views\/[^/]/;
+// A page of the server that also shows the sign-ins of the namespace, or one
+// sandbox of it.
+const SANDBOX_PAGE = /^\/sandboxes(\/|$)/i;
+const CHANNELS_PAGE = /^\/notification-channels\/?$/i;
 
 function decoded(segment: string): string {
   try {
@@ -147,7 +152,14 @@ async function matchingPage(
   if (VIEW_PAGE.test(pathname)) {
     return '/';
   }
-  // A list or settings page shows the same in every namespace.
+  // A page that is the same in every namespace would look as if nothing was
+  // switched.
+  if (CHANNELS_PAGE.test(pathname)) {
+    return '/notification-rules';
+  }
+  if (isServerPage(pathname) && !SANDBOX_PAGE.test(pathname)) {
+    return '/';
+  }
   return `${pathname}${search}`;
 }
 

@@ -31,6 +31,7 @@ const mocks = vi.hoisted(() => ({
   connectionsEnabled: false,
   isAdmin: false,
   canChangeChannels: true,
+  notificationConnection: undefined as string | undefined,
   useQuery: vi.fn(),
   client: {
     PUT: vi.fn(),
@@ -57,6 +58,7 @@ vi.mock('@/hooks/useConnectionAttention', () => ({
     needsReconnect: 0,
     refreshTokenExpiring: 0,
     signedIn: 0,
+    notificationConnection: mocks.notificationConnection,
   }),
 }));
 
@@ -64,10 +66,7 @@ vi.mock('@/components/CloudAlerts', () => ({
   CloudAlerts: () => <p>Dagu Cloud alerts</p>,
 }));
 
-import NotificationsPage, {
-  NotificationChannelsPage,
-  NotificationRulesPage,
-} from '..';
+import { NotificationChannelsPage, NotificationRulesPage } from '..';
 
 Object.defineProperty(HTMLElement.prototype, 'hasPointerCapture', {
   configurable: true,
@@ -83,20 +82,6 @@ function withConfig(node: React.ReactNode) {
       {node}
     </ConfigContext.Provider>
   );
-}
-
-function renderPage() {
-  const setTitle = vi.fn();
-
-  render(
-    <MemoryRouter>
-      <AppBarContext.Provider value={{ setTitle } as never}>
-        <NotificationsPage />
-      </AppBarContext.Provider>
-    </MemoryRouter>
-  );
-
-  return { setTitle };
 }
 
 function renderChannelsPage(
@@ -206,36 +191,10 @@ beforeEach(() => {
   mocks.commandChannelsEnabled = true;
   mocks.connectionsEnabled = false;
   mocks.canChangeChannels = true;
+  mocks.notificationConnection = undefined;
   mocks.client.PUT.mockImplementation(
     async (_path: string, { body }: { body: object }) => ({ data: body })
   );
-});
-
-describe('NotificationsPage', () => {
-  it('renders notification links by section', () => {
-    const { setTitle } = renderPage();
-
-    expect(
-      screen.getByRole('heading', { name: /^notifications$/i })
-    ).toBeVisible();
-    const rulesLink = screen.getByRole('link', { name: /^rules/i });
-    const channelsLink = screen.getByRole('link', { name: /^channels/i });
-    expect(rulesLink).toHaveAttribute('href', '/notification-rules');
-    expect(channelsLink).toHaveAttribute('href', '/notification-channels');
-    expect(
-      rulesLink.compareDocumentPosition(channelsLink) &
-        Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
-    expect(
-      screen.getByText('Set the rules of the selected namespace.')
-    ).toBeVisible();
-    expect(
-      screen.getByText(
-        'Manage Slack, email, webhook, Telegram, and local command destinations.'
-      )
-    ).toBeVisible();
-    expect(setTitle).toHaveBeenCalledWith('Notifications');
-  });
 });
 
 describe('NotificationChannelsPage', () => {
@@ -1128,6 +1087,40 @@ describe('NotificationRulesPage', () => {
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
   });
 
+  it.each([
+    ['Rules', () => renderRulesPage()],
+    ['Channels', () => renderChannelsPage({})],
+  ])('shows %s as a tab of Notifications', (_, renderIt) => {
+    renderIt();
+
+    expect(
+      screen.getByRole('heading', { name: 'Notifications', level: 1 })
+    ).toBeVisible();
+    const tabs = within(
+      screen.getByRole('navigation', { name: 'Notifications' })
+    );
+    expect(
+      tabs
+        .getAllByRole('link')
+        .map((tab) => [tab.textContent, tab.getAttribute('href')])
+    ).toEqual([
+      ['Rules', '/notification-rules'],
+      ['Channels', '/notification-channels'],
+    ]);
+  });
+
+  // The sidebar marks Notifications, which opens the rules.
+  it('marks Channels while the notification connection needs reconnecting', () => {
+    mocks.notificationConnection = 'needs_reconnect';
+    renderRulesPage();
+
+    expect(
+      within(screen.getByRole('link', { name: /^Channels/ })).getByRole('img', {
+        name: 'The notification connection needs reconnecting.',
+      })
+    ).toBeVisible();
+  });
+
   it('offers channel creation when every destination has a rule', async () => {
     const user = userEvent.setup();
     renderRulesPage();
@@ -1153,9 +1146,6 @@ describe('NotificationRulesPage', () => {
 
     expect(screen.getByRole('checkbox', { name: 'Aborted' })).toBeChecked();
     expect(
-      screen.queryByRole('link', { name: 'Manage channels' })
-    ).not.toBeInTheDocument();
-    expect(
       screen.queryByRole('link', { name: 'Channels' })
     ).not.toBeInTheDocument();
     expect(
@@ -1173,11 +1163,6 @@ describe('NotificationRulesPage', () => {
     const user = userEvent.setup();
     renderRulesPage();
 
-    expect(
-      screen.getByText(
-        'Choose where the default namespace sends workflow updates, and when.'
-      )
-    ).toBeVisible();
     await user.click(screen.getByRole('checkbox', { name: 'Failed' }));
     await user.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Namespace rules saved')).toBeVisible();
@@ -1339,13 +1324,9 @@ describe('NotificationRulesPage', () => {
     ).toBeChecked();
   });
 
-  // Rules deliver nothing once the server itself is down, so both tabs show
+  // Rules deliver nothing once the server itself is down, so both pages show
   // what Dagu Cloud emails about, with or without rules.
   it('shows Dagu Cloud alerts beside the rules and channels', () => {
-    renderPage();
-    expect(screen.getByText('Dagu Cloud alerts')).toBeVisible();
-    cleanup();
-
     renderRulesPage();
     expect(screen.getByText('Dagu Cloud alerts')).toBeVisible();
     cleanup();

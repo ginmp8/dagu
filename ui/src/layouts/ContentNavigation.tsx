@@ -297,29 +297,8 @@ export function getBreadcrumbItems(
     return items;
   }
 
-  if (
-    ['system-status', 'screens', 'event-logs', 'audit-logs'].includes(
-      segments[0] ?? ''
-    )
-  ) {
+  if (['system-status', 'screens', 'audit-logs'].includes(segments[0] ?? '')) {
     items.push({ label: t('navigation.monitor'), to: '/system-status' });
-    items.push({
-      label:
-        (STATIC_ROUTE_LABELS[normalized]
-          ? t(STATIC_ROUTE_LABELS[normalized])
-          : undefined) ?? humanizePathSegment(segments[0] ?? ''),
-      to: normalized,
-    });
-    return items;
-  }
-
-  if (['integrations', 'webhooks', 'api-docs'].includes(segments[0] ?? '')) {
-    if (normalized !== '/integrations') {
-      items.push({
-        label: t('navigation.integrations'),
-        to: '/integrations',
-      });
-    }
     items.push({
       label:
         (STATIC_ROUTE_LABELS[normalized]
