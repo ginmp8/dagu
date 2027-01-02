@@ -472,8 +472,6 @@ export const baseJapanese = {
   Connection: '接続',
   'Connection disabled': '接続が無効',
   Connections: '接続',
-  'Connections are configured once, then selected by namespace or workflow incident routing.':
-    '接続は一度設定され、その後名前空間またはワークフローのインシデントルーティングによって選択されます。',
   'console.dagu.sh': 'console.dagu.sh',
   'Continue scanning': 'スキャンを続行',
   'Coordinator Service': 'コーディネーターサービス',
@@ -679,8 +677,6 @@ export const baseJapanese = {
   'Edit workflow': 'ワークフローを編集',
   Edited: '編集済み',
   'Effective Inherited Routes': '有効な継承ルート',
-  'Effective order is workflow, then namespace.':
-    '有効な順序はワークフロー、名前空間の順です。',
   'Eligible steps execute and replace their materializations only after success.':
     '対象となるステップは、成功後にのみ実行され、そのマテリアライゼーションを置き換えます。',
   'Email body template': 'メール本文テンプレート',

@@ -44,7 +44,8 @@ const (
 // restoredSettings are the settings of the default namespace that the
 // migration rewrites, by the name of their copy. Each is the directory of a
 // store or, where a directory also holds what was notified, which incidents
-// are open, or server-wide records, the directory of one kind of record.
+// are open, incident providers, or server-wide records, the directory of one
+// kind of record.
 var restoredSettings = []struct{ copy, collection, prefix string }{
 	{"secrets", persis.CollectionSecrets, ""},
 	{"profiles", persis.CollectionProfiles, ""},

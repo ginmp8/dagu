@@ -30,6 +30,7 @@ const (
 	copiedRoutes
 	copiedChannel
 	copiedPolicies
+	copiedProvider
 )
 
 // copiedSetting is a global setting that namespaces get a copy of.
@@ -50,15 +51,18 @@ func (s copiedSetting) String() string {
 		return "notification routes"
 	case copiedChannel:
 		return "notification channel " + s.name
-	default:
+	case copiedPolicies:
 		return "incident policies"
+	default:
+		return "incident provider " + s.name
 	}
 }
 
 // copiedSettings returns each global setting of v2 that the migration
 // copies into one of namespaces, those that plan makes of the workspaces, with
 // the namespaces that get it, by the rules that the migration of the
-// workspaces' settings follows.
+// workspaces' settings follows. It leaves out an incident provider that only
+// open incidents name.
 func copiedSettings(ctx context.Context, cfg *config.Config, plan workspacePlan, namespaces []ReportNamespace) ([]string, error) {
 	if len(namespaces) == 0 {
 		return nil, nil
@@ -90,11 +94,15 @@ func copiedSettings(ctx context.Context, cfg *config.Config, plan workspacePlan,
 	if err != nil {
 		return nil, err
 	}
-	channels, dagChannels, err := v2Channels(ctx, cfg)
+	channels, err := readV2Shared(ctx, cfg, notificationChannels)
 	if err != nil {
 		return nil, err
 	}
 	policies, err := policySet(ctx, v2.incidents, incident.PolicyScopeGlobal, "", "")
+	if err != nil {
+		return nil, err
+	}
+	providers, err := readV2Shared(ctx, cfg, incidentProviders)
 	if err != nil {
 		return nil, err
 	}
@@ -103,9 +111,22 @@ func copiedSettings(ctx context.Context, cfg *config.Config, plan workspacePlan,
 	for _, p := range namespaces {
 		ws := p.DisplayName
 		got := func(setting copiedSetting) {
-			// Two channels may have one name.
+			// Two channels or providers may have one name.
 			if !slices.Contains(copies[setting], p.Name) {
 				copies[setting] = append(copies[setting], p.Name)
+			}
+		}
+		dags := migratedDAGs(plan.dags, ws)
+		// gotShared adds the settings of shared that ids, or the rules or
+		// policies of the workspace's DAGs, name.
+		gotShared := func(kind int, shared v2Shared, ids []string) {
+			for _, dag := range dags {
+				ids = append(ids, shared.dags[dag]...)
+			}
+			for _, id := range ids {
+				if name, ok := shared.names[id]; ok {
+					got(copiedSetting{kind: kind, name: name})
+				}
 			}
 		}
 
@@ -163,14 +184,7 @@ func copiedSettings(ctx context.Context, cfg *config.Config, plan workspacePlan,
 				used = append(used, route.ChannelID)
 			}
 		}
-		for _, dag := range migratedDAGs(plan.dags, ws) {
-			used = append(used, dagChannels[dag]...)
-		}
-		for _, id := range used {
-			if name, ok := channels[id]; ok {
-				got(copiedSetting{kind: copiedChannel, name: name})
-			}
-		}
+		gotShared(copiedChannel, channels, used)
 		ownPolicies, err := policySet(ctx, v2.incidents, incident.PolicyScopeWorkspace, ws, "")
 		if err != nil {
 			return nil, err
@@ -178,6 +192,13 @@ func copiedSettings(ctx context.Context, cfg *config.Config, plan workspacePlan,
 		if policies != nil && len(policies.Policies) > 0 && inheritsPolicies(ownPolicies) {
 			got(copiedSetting{kind: copiedPolicies})
 		}
+		used = nil
+		if set := namespacePolicySet(policies, ownPolicies); set != nil {
+			for _, policy := range set.Policies {
+				used = append(used, policy.ProviderID)
+			}
+		}
+		gotShared(copiedProvider, providers, used)
 	}
 
 	settings := slices.SortedFunc(maps.Keys(copies), func(a, b copiedSetting) int {
@@ -190,26 +211,33 @@ func copiedSettings(ctx context.Context, cfg *config.Config, plan workspacePlan,
 	return items, nil
 }
 
-// v2Channels returns the name of each notification channel that v2 keeps, by
-// ID, and the IDs of the channels that the rules of each DAG name, by DAG.
-func v2Channels(ctx context.Context, cfg *config.Config) (names map[string]string, dags map[string][]string, err error) {
-	records, err := listRecords(ctx, persisfile.NewBackend(cfg.Paths).Collection(persis.CollectionNotifications))
+// v2Shared is what v2 keeps of a kind of shared setting: the name of each
+// setting, by ID, and the IDs of those that the rules or policies of each DAG
+// name, by DAG.
+type v2Shared struct {
+	names map[string]string
+	dags  map[string][]string
+}
+
+func readV2Shared(ctx context.Context, cfg *config.Config, shared sharedSettings) (v2Shared, error) {
+	records, err := listRecords(ctx, persisfile.NewBackend(cfg.Paths).Collection(shared.collection))
 	if err != nil {
-		return nil, nil, err
+		return v2Shared{}, err
 	}
-	names, dags = make(map[string]string), make(map[string][]string)
+	v2 := v2Shared{names: make(map[string]string), dags: make(map[string][]string)}
 	for _, rec := range records {
-		var stored storedNotification
+		var stored storedSetting
 		if err := persis.Decode(rec, &stored); err != nil {
 			continue
 		}
-		if strings.HasPrefix(rec.ID, channelIDPrefix) {
-			names[stored.ID] = stored.Name
-		} else if stored.DAGName != "" {
-			dags[stored.DAGName] = stored.channelIDs()
+		switch {
+		case strings.HasPrefix(rec.ID, shared.idPrefix):
+			v2.names[stored.ID] = stored.Name
+		case strings.HasPrefix(rec.ID, shared.dagIDPrefix):
+			v2.dags[stored.DAGName] = shared.named(rec)
 		}
 	}
-	return names, dags, nil
+	return v2, nil
 }
 
 // countOwnSettings counts, in each of namespaces, the settings and saved views
@@ -309,11 +337,7 @@ func openV2Settings(cfg *config.Config) (*namespaceSettings, error) {
 	if err != nil {
 		return nil, err
 	}
-	providers, err := store.NewIncidentProviderStore(backend.Collection(persis.CollectionIncidentProviders), nil)
-	if err != nil {
-		return nil, err
-	}
-	incidents, err := store.NewIncidentStore(backend.Collection(persis.CollectionIncidents), providers)
+	incidents, err := store.NewIncidentStore(backend.Collection(persis.CollectionIncidents), nil)
 	if err != nil {
 		return nil, err
 	}

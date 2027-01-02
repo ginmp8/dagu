@@ -21,69 +21,29 @@ import (
 
 const incidentGlobalPolicySetID = "policies/global"
 
-var (
-	_ incident.Store         = (*IncidentStore)(nil)
-	_ incident.ProviderStore = (*IncidentProviderStore)(nil)
-)
+var _ incident.Store = (*IncidentStore)(nil)
 
-// IncidentStore persists a namespace's incident policies and incident states in
-// a collection, and reaches the server-wide providers through an
-// incident.ProviderStore.
+// IncidentStore persists a namespace's incident providers, policies, and
+// states in a collection.
 type IncidentStore struct {
-	recordHelper
-	providers incident.ProviderStore
-}
-
-// NewIncidentStore creates an incident store that keeps policies and states
-// in col and reaches providers through providers.
-func NewIncidentStore(col persis.Collection, providers incident.ProviderStore) (*IncidentStore, error) {
-	if col == nil {
-		return nil, errors.New("incident store: collection cannot be nil")
-	}
-	if providers == nil {
-		return nil, errors.New("incident store: provider store cannot be nil")
-	}
-	return &IncidentStore{
-		recordHelper: recordHelper{col: col, name: "incident store"},
-		providers:    providers,
-	}, nil
-}
-
-func (s *IncidentStore) SaveProvider(ctx context.Context, provider *incident.Provider) error {
-	return s.providers.SaveProvider(ctx, provider)
-}
-
-func (s *IncidentStore) GetProvider(ctx context.Context, providerID string) (*incident.Provider, error) {
-	return s.providers.GetProvider(ctx, providerID)
-}
-
-func (s *IncidentStore) ListProviders(ctx context.Context) ([]*incident.Provider, error) {
-	return s.providers.ListProviders(ctx)
-}
-
-func (s *IncidentStore) DeleteProvider(ctx context.Context, providerID string) error {
-	return s.providers.DeleteProvider(ctx, providerID)
-}
-
-// IncidentProviderStore persists the incident providers that every namespace
-// shares in a collection.
-type IncidentProviderStore struct {
 	recordHelper
 	encryptor *crypto.Encryptor
 }
 
-// NewIncidentProviderStore creates an incident provider store backed by col.
-func NewIncidentProviderStore(col persis.Collection, enc *crypto.Encryptor) (*IncidentProviderStore, error) {
+// NewIncidentStore creates an incident store that keeps its records in col and
+// encrypts the secrets of providers with enc. Without enc it neither saves nor
+// loads a provider that has a secret.
+func NewIncidentStore(col persis.Collection, enc *crypto.Encryptor) (*IncidentStore, error) {
 	if col == nil {
-		return nil, errors.New("incident store: provider collection cannot be nil")
+		return nil, errors.New("incident store: collection cannot be nil")
 	}
-	return &IncidentProviderStore{
+	return &IncidentStore{
 		recordHelper: recordHelper{col: col, name: "incident store"},
 		encryptor:    enc,
 	}, nil
 }
 
-func (s *IncidentProviderStore) SaveProvider(ctx context.Context, provider *incident.Provider) error {
+func (s *IncidentStore) SaveProvider(ctx context.Context, provider *incident.Provider) error {
 	if provider == nil {
 		return errors.New("incident store: provider cannot be nil")
 	}
@@ -94,7 +54,7 @@ func (s *IncidentProviderStore) SaveProvider(ctx context.Context, provider *inci
 	return s.put(ctx, incidentProviderID(provider.ID), stored)
 }
 
-func (s *IncidentProviderStore) GetProvider(ctx context.Context, providerID string) (*incident.Provider, error) {
+func (s *IncidentStore) GetProvider(ctx context.Context, providerID string) (*incident.Provider, error) {
 	if providerID == "" {
 		return nil, incident.ErrProviderNotFound
 	}
@@ -105,7 +65,7 @@ func (s *IncidentProviderStore) GetProvider(ctx context.Context, providerID stri
 	return s.providerFromRecord(rec)
 }
 
-func (s *IncidentProviderStore) ListProviders(ctx context.Context) ([]*incident.Provider, error) {
+func (s *IncidentStore) ListProviders(ctx context.Context) ([]*incident.Provider, error) {
 	recs, err := s.listTolerant(ctx, "providers/", "provider")
 	if err != nil {
 		return nil, fmt.Errorf("incident store: list providers: %w", err)
@@ -122,7 +82,7 @@ func (s *IncidentProviderStore) ListProviders(ctx context.Context) ([]*incident.
 	return providers, nil
 }
 
-func (s *IncidentProviderStore) DeleteProvider(ctx context.Context, providerID string) error {
+func (s *IncidentStore) DeleteProvider(ctx context.Context, providerID string) error {
 	if providerID == "" {
 		return incident.ErrProviderNotFound
 	}
@@ -335,7 +295,7 @@ type stateRecord struct {
 	UpdatedAt     string                  `json:"updatedAt"`
 }
 
-func (s *IncidentProviderStore) providerToStorage(provider *incident.Provider) (*providerRecord, error) {
+func (s *IncidentStore) providerToStorage(provider *incident.Provider) (*providerRecord, error) {
 	stored := &providerRecord{
 		ID:        provider.ID,
 		Name:      provider.Name,
@@ -366,7 +326,7 @@ func (s *IncidentProviderStore) providerToStorage(provider *incident.Provider) (
 	return stored, nil
 }
 
-func (s *IncidentProviderStore) providerFromRecord(rec *persis.Record) (*incident.Provider, error) {
+func (s *IncidentStore) providerFromRecord(rec *persis.Record) (*incident.Provider, error) {
 	var stored providerRecord
 	if err := persis.Decode(rec, &stored); err != nil {
 		return nil, fmt.Errorf("incident store: parse provider: %w", err)
@@ -498,7 +458,7 @@ func parseIncidentTime(value string) time.Time {
 	return parsed
 }
 
-func (s *IncidentProviderStore) encryptSecret(value string) (string, error) {
+func (s *IncidentStore) encryptSecret(value string) (string, error) {
 	if value == "" {
 		return "", nil
 	}
@@ -508,7 +468,7 @@ func (s *IncidentProviderStore) encryptSecret(value string) (string, error) {
 	return s.encryptor.Encrypt(value)
 }
 
-func (s *IncidentProviderStore) decryptSecret(value string) (string, error) {
+func (s *IncidentStore) decryptSecret(value string) (string, error) {
 	if value == "" {
 		return "", nil
 	}

@@ -81,7 +81,8 @@ func NamespaceV2StateDirs(cfg *config.Config, to config.NamespacePaths) []V2Stat
 		spec := v2Specs[name]
 		var holds func(fs.DirEntry) bool
 		if len(spec.idPrefixes) > 0 {
-			// The directory also holds server-wide records.
+			// The directory also holds server-wide records or a monitor's
+			// state.
 			holds = holdsRecords(spec.idPrefixes)
 		}
 		add(spec.dir, toSpecs[name].dir, holds)

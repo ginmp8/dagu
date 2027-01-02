@@ -458,8 +458,6 @@ export const baseChinese = {
   Connection: '连接',
   'Connection disabled': '连接已禁用',
   Connections: '连接',
-  'Connections are configured once, then selected by namespace or workflow incident routing.':
-    '连接只需配置一次，随后通过命名空间或工作流事件路由进行选择。',
   'console.dagu.sh': 'console.dagu.sh',
   'Continue scanning': '继续扫描',
   'Coordinator Service': '协调服务',
@@ -662,8 +660,6 @@ export const baseChinese = {
   'Edit workflow': '编辑工作流',
   Edited: '已编辑',
   'Effective Inherited Routes': '生效的继承路由',
-  'Effective order is workflow, then namespace.':
-    '生效顺序为工作流，然后是命名空间。',
   'Eligible steps execute and replace their materializations only after success.':
     '符合条件的步骤仅在成功后执行并替换其物化结果。',
   'Email body template': '邮件正文模板',

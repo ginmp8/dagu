@@ -90,7 +90,7 @@ var v2State = map[string]string{
 	"data/notifications/workspace.json":                                "data/notifications/workspace.json",
 	"data/notifications/monitor-state.json":                            "data/namespaces/default/state/notifications/monitor-state.json",
 	"data/incidents/policies/etl.json":                                 "data/namespaces/default/settings/incidents/policies/etl.json",
-	"data/incidents/providers/pager.json":                              "data/incidents/providers/pager.json",
+	"data/incidents/providers/pager.json":                              "data/namespaces/default/settings/incidents/providers/pager.json",
 	"data/scheduler/dags/etl.json":                                     "data/namespaces/default/state/scheduler/dags/etl.json",
 	"data/scheduler/paused.json":                                       "data/scheduler/paused.json",
 	"data/scheduler/locks/.dagu_lock/heartbeat":                        "data/scheduler/locks/.dagu_lock/heartbeat",

@@ -480,16 +480,8 @@ func (a *API) channelDetailsVisible(ctx context.Context) bool {
 }
 
 // deliveryDetailsVisible reports whether the caller sees how the notification
-// settings or an incident provider deliver. Only admins do; other users see a
-// provider's name and type.
+// settings deliver. Only admins do.
 func (a *API) deliveryDetailsVisible(ctx context.Context) bool {
-	return a.requireAdmin(ctx) == nil
-}
-
-// deliveryErrorsVisible reports whether the caller sees the error of a failed
-// test send to an incident provider. Only admins do, since the error can name
-// the provider's URL.
-func (a *API) deliveryErrorsVisible(ctx context.Context) bool {
 	return a.requireAdmin(ctx) == nil
 }
 

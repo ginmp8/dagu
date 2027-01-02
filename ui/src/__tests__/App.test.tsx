@@ -720,34 +720,57 @@ describe('App worker screens route', () => {
   });
 });
 
-// A user whose only roles are grants has no server-wide role.
+// Signs in a user without a server-wide role, whose only role is a grant in
+// the namespace ops.
+function signInWithGrant(role: UserRole) {
+  localStorage.setItem(TOKEN_KEY, 'token');
+  vi.mocked(fetch).mockImplementation(async (input) =>
+    Response.json(
+      String(input).endsWith('/auth/me')
+        ? { user: { id: 'u1', username: 'u1' } }
+        : { remoteNodes: [], type: 'object', properties: {} }
+    )
+  );
+  clientGetMock.mockResolvedValue({
+    response: { status: 200 },
+    data: {
+      namespaces: [
+        {
+          name: 'ops',
+          displayName: 'ops',
+          createdAt: '2026-01-01T00:00:00Z',
+          state: NamespaceState.active,
+          role,
+        },
+      ],
+    },
+  });
+}
+
+describe('App incident routes', () => {
+  it.each(['/incidents', '/incident-providers', '/incident-policies'])(
+    'opens %s for a developer of the namespace',
+    async (path) => {
+      signInWithGrant(UserRole.developer);
+      const config = makeConfig({ authMode: 'builtin' });
+      config.license = { ...config.license, valid: true, community: false };
+
+      renderAt(path, config);
+
+      expect(
+        await screen.findByRole('heading', { name: /^Incident/ })
+      ).toBeVisible();
+      expect(window.location.pathname).toBe(path);
+    }
+  );
+});
+
 describe('App notification channels route', () => {
   it.each([
     { role: UserRole.developer, opens: false },
     { role: UserRole.manager, opens: true },
   ])('opens for a $role of the namespace: $opens', async ({ role, opens }) => {
-    localStorage.setItem(TOKEN_KEY, 'token');
-    vi.mocked(fetch).mockImplementation(async (input) =>
-      Response.json(
-        String(input).endsWith('/auth/me')
-          ? { user: { id: 'u1', username: 'u1' } }
-          : { remoteNodes: [], type: 'object', properties: {} }
-      )
-    );
-    clientGetMock.mockResolvedValue({
-      response: { status: 200 },
-      data: {
-        namespaces: [
-          {
-            name: 'ops',
-            displayName: 'ops',
-            createdAt: '2026-01-01T00:00:00Z',
-            state: NamespaceState.active,
-            role,
-          },
-        ],
-      },
-    });
+    signInWithGrant(role);
 
     renderAt('/notification-channels', makeConfig({ authMode: 'builtin' }));
 

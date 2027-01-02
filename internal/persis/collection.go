@@ -54,9 +54,6 @@ const (
 
 // Server-wide collections whose counterparts hold a namespace's records.
 const (
-	// CollectionIncidentProviders holds incident providers. A namespace's
-	// incident policies and states are in CollectionIncidents.
-	CollectionIncidentProviders = "incident_providers"
 	// CollectionNotificationSettings holds the notification settings. A
 	// namespace's channels, DAG routes, and route sets are in
 	// CollectionNotifications.

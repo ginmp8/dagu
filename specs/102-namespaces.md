@@ -120,7 +120,7 @@ The other examples in this spec use this server.
 | --- | --- | --- |
 | DAGs | DAG files, DAG settings, suspended DAGs, pins, saved views | The library |
 | Runs | Runs, run events, logs, artifacts, DAG state, recordings of steps, browser profiles, backfills, incidents | |
-| Settings | Base config, secrets, profiles, notification channels and routes, incident policies, connections | Notification settings, incident providers, OAuth apps, business calendars |
+| Settings | Base config, secrets, profiles, notification channels and routes, incident policies and providers, connections | Notification settings, OAuth apps, business calendars |
 | Queues | Every queue that `config.yaml` does not define | The queues that `config.yaml` defines |
 | Content | Wiki, skills, A2A publishing files | |
 | Git | Git sync settings and sync state | |
@@ -224,7 +224,7 @@ another DAG started it.
 | Profile | The profile defaults of the namespace, then the selected profile of the namespace. A run that selects none uses the default profile of its DAG, or else the one that the profile defaults select |
 | Connection | The connection of that name in the namespace |
 | Notification routes | The routes of the namespace. They send to the channels of the namespace. Its email channels send through the server-wide notification settings |
-| Incident policies | The policy of the DAG, which inherits that of the namespace. Policies name server-wide providers |
+| Incident policies | The policy of the DAG, which inherits that of the namespace. Policies name providers of the namespace |
 
 A credential for several namespaces belongs in an external secret provider, to which the DAGs of each
 namespace refer. A model API key that no DAG reads is a [shared key](093-model-connections.md#shared-keys).
@@ -242,6 +242,7 @@ Templates can use `{{namespace.name}}` and `{{namespace.displayName}}`, also in 
 command channel gets `NAMESPACE_NAME` and `NAMESPACE_DISPLAY_NAME`.
 
 **Incidents stay apart.** DAGs of the same name in two namespaces open two incidents at the provider.
+Dagu refuses to delete a provider while the policy of its namespace, or of a DAG there, names it.
 
 #### Base config
 
@@ -553,16 +554,17 @@ To change these settings of a namespace, a person needs this role in it, or a hi
 | Notification routes | `developer` |
 | Notification channels | `manager`. `admin` for a channel that runs a command, also to test it, delete it or give it another type |
 | Incident policies | `developer` |
+| Incident providers, also to test one | `manager` |
 | Git sync settings | `admin` |
 
-A `developer` sees the name and the type of a channel, but no address or secret. A channel cannot be deleted
-while a route of its namespace or of a DAG there names it, also one that is off. External authorization knows no
-roles, so the policy has to allow a change or a test of a channel that runs a command on the server as well.
+A `developer` sees the name and the type of a channel or an incident provider, but no address, key or secret. A
+channel cannot be deleted while a route of its namespace or of a DAG there names it, also one that is off.
+External authorization knows no roles, so the policy has to allow a change or a test of a channel that runs a
+command on the server as well.
 
-Only admins change notification settings and incident providers, since these belong to the server. Other people
-see the name and the type of a provider, but no account or secret. They also see whether email is set up, but
-not its host, account or sender. Only the error of a failed test of an email channel can name the host to a
-`manager`.
+Only admins change notification settings, since these belong to the server. Other people see whether email is set
+up, but not its host, account or sender. Only the error of a failed test of an email channel can name the host to
+a `manager`.
 
 #### Roles from groups
 
@@ -606,8 +608,9 @@ Dagu makes the DAG directory `<namespaces_dir>/<name>/`. When the folder exists,
 its DAG files and its `base.yaml` belong to the new namespace. Until an admin creates a namespace with its
 name, a folder in `<namespaces_dir>` is not a namespace.
 
-A new namespace has no secrets, profiles, notification channels, notification routes or incident policies. It
-gets connections for the [shared keys](093-model-connections.md#shared-keys) that go to all namespaces.
+A new namespace has no secrets, profiles, notification channels, notification routes, incident policies or
+incident providers. It gets connections for the [shared keys](093-model-connections.md#shared-keys) that go to all
+namespaces.
 
 Its [data folders](#where-a-namespace-keeps-its-data) start empty: Dagu removes any files left there, such as
 those a command wrote during the delete of a namespace with the same name.
@@ -1106,9 +1109,9 @@ also says that `dagu migrate undo` can give the data back to v2 for 30 days afte
 | DAG state and DAG settings | Those of the namespace of the DAG |
 | Suspended DAG | Suspended |
 | Base config | See [Base config of migrated namespaces](#base-config-of-migrated-namespaces) |
-| Secrets, profiles, notification channels, notification routes and incident policies | See [Settings of migrated namespaces](#settings-of-migrated-namespaces) |
+| Secrets, profiles, notification channels, notification routes, incident policies and incident providers | See [Settings of migrated namespaces](#settings-of-migrated-namespaces) |
 | Saved views of `X` | Saved views of `X`. Those of all workspaces, and of DAGs without one, stay in the default namespace |
-| Notification settings, incident providers | Server-wide |
+| Notification settings | Server-wide |
 | Connections of `X` | [Connections](107-connections.md#ownership) of `X` |
 | Connections of DAGs without a workspace | Connections of the default namespace |
 | OAuth apps, and the connection for notifications | Server-wide |
@@ -1182,12 +1185,13 @@ In v2, a workspace inherited the global settings. Namespaces inherit nothing, so
 | Secrets, profiles and profile defaults | Its own, and a copy of each global one. When both have the same name, its own stays. The profile defaults select the default profile that `X` had |
 | Notification routes and incident policies | Its own, when `X` did not inherit the global ones. Otherwise a copy of the global ones |
 | Notification channels | A copy, with the same ID, of each one that its routes or those of its DAGs name, also routes that are off |
+| Incident providers | A copy, with the same ID, of each one that its policies, those of its DAGs or its open incidents name, also policies that are off |
 
-The global settings themselves go to the default namespace, and so does every notification channel. A later
-change there does not reach the copies.
+The global settings themselves go to the default namespace, and so does every notification channel and incident
+provider. A later change there does not reach the copies.
 
-v2 with `experimental_namespaces` kept the channels on the server. The first start moves and copies them in the
-same way.
+v2 with `experimental_namespaces` kept the channels and the providers on the server. The first start moves and
+copies them in the same way.
 
 ### Wiki of migrated namespaces
 
@@ -1301,7 +1305,7 @@ and what needs attention, in groups:
 | `renamed-workspace` | Workspaces whose namespace has another name |
 | `file-in-place` | Files that [run in place](#files-that-run-in-place) |
 | `copied-base-config` | The [base config](#base-config-of-migrated-namespaces) that each namespace got, with the v2 files that it was made from |
-| `copied-global-setting` | Global settings that were copied into the namespaces of workspaces |
+| `copied-global-setting` | Global settings and incident providers that were copied into the namespaces of workspaces, but not a provider that only open incidents name |
 | `library-in-dags-dir` | DAGs of a library inside `<dags_dir>`. v2 scheduled them, and Dagu now does not. To schedule one again, move its file into a DAG directory |
 | `link-out-of-dags-dir` | DAGs behind a symbolic link that leads out of `<dags_dir>`. Dagu no longer finds them. To get one back, move its file into a DAG directory |
 | `labelled-library-dag` | Library DAGs with a `workspace` label, which every user can now read |
@@ -1388,6 +1392,7 @@ computer cannot be seen, so the question asks you to stop those.
 | Runs, logs, artifacts, DAG state, suspend flags, DAG settings, webhooks, connections | Go back with what v3 changed. Runs of namespaces whose DAGs share a name are joined one by one. v2 shows a run of a DAG without a workspace label to every account, also one from a namespace made from a workspace. Runs of library DAGs are set aside |
 | Notification channels | Go back, also those added since. Of a channel that several namespaces have, v2 gets the one of the default namespace or, when that has none, of the first other namespace by name. The others are set aside |
 | What was notified, open incidents | Go back. Run events go back from the default namespace only, so v2 sends nothing twice |
+| Incident providers | Go back, also those added since. Of a provider that several namespaces have, v2 gets the one of the default namespace or, when that has none, of the first other namespace by name. The others are set aside |
 | Secrets, profiles, notification routes, incident policies, views | Come back from the copy. The current ones are set aside. The question names each secret whose value changed since the migration |
 | Users, API keys, service accounts | Stay. A role in a namespace made from a workspace becomes the same role in that workspace. Grants in other namespaces go. An account with a server-wide role keeps that role alone, as v2 has no place for both. An account with no role in the default namespace is disabled, and such an API key expires, since v2 shows the DAGs without a workspace to every account. The question names them |
 | Queued runs | A run that still waits goes back to its v2 queue. A run that v3 started does not |
@@ -1420,17 +1425,17 @@ request addresses the default namespace.
 | --- | --- |
 | DAGs, runs, artifacts, search, saved views, backfills, incidents | Yes |
 | Queues | Yes. They answer the queues of the namespace and those in `config.yaml` |
-| Base config, secrets, profiles, connections, notification channels, notification routes, incident policies | Yes |
+| Base config, secrets, profiles, connections, notification channels, notification routes, incident policies, incident providers | Yes |
 | Wiki, skills, git sync, files of the DAG directory, webhooks of DAGs | Yes |
 | Nodes, node inventories, trusted host keys | Yes |
 | Users, API keys, service accounts, sign-in | No |
 | Workers, calendars, license, upgrades, remote nodes, OAuth apps, audit log | No |
-| Changes of notification settings and incident providers | No |
+| Changes of notification settings | No |
 
 A run that a request starts, queues or retries belongs to the namespace of the request.
 
-No request reads or changes base config, secrets, profiles, notification channels, notification routes or
-incident policies outside a namespace. Three of these settings have other routes than in v2:
+No request reads or changes base config, secrets, profiles, notification channels, notification routes, incident
+policies or incident providers outside a namespace. Three of these settings have other routes than in v2:
 
 | Settings of a namespace | Route | Route in v2 |
 | --- | --- | --- |

@@ -157,10 +157,12 @@ type PublicSolarWindsProvider struct {
 	AllowPrivateNetwork  bool   `json:"allowPrivateNetwork"`
 }
 
-// Store keeps a namespace's incident policies and incident states, and reaches
-// the server-wide providers through its ProviderStore.
+// Store keeps a namespace's incident providers, policies, and states.
 type Store interface {
-	ProviderStore
+	SaveProvider(ctx context.Context, provider *Provider) error
+	GetProvider(ctx context.Context, providerID string) (*Provider, error)
+	ListProviders(ctx context.Context) ([]*Provider, error)
+	DeleteProvider(ctx context.Context, providerID string) error
 
 	SavePolicySet(ctx context.Context, policySet *PolicySet) error
 	GetPolicySet(ctx context.Context, scope PolicyScope, workspace, dagName string) (*PolicySet, error)
@@ -171,14 +173,6 @@ type Store interface {
 	GetState(ctx context.Context, providerID, dedupKey string) (*IncidentState, error)
 	ListOpenStates(ctx context.Context) ([]*IncidentState, error)
 	DeleteState(ctx context.Context, providerID, dedupKey string) error
-}
-
-// ProviderStore keeps the incident providers that every namespace shares.
-type ProviderStore interface {
-	SaveProvider(ctx context.Context, provider *Provider) error
-	GetProvider(ctx context.Context, providerID string) (*Provider, error)
-	ListProviders(ctx context.Context) ([]*Provider, error)
-	DeleteProvider(ctx context.Context, providerID string) error
 }
 
 func NormalizeProvider(provider *Provider, updatedBy string) (*Provider, error) {

@@ -155,8 +155,7 @@ func newV2Settings(t *testing.T, cfg *config.Config) v2Settings {
 	notifications, err := persisfile.NewNotificationStore(backend.Collection(persis.CollectionNotifications),
 		backend.Collection(persis.CollectionNotificationSettings), enc)
 	require.NoError(t, err)
-	incidents, err := persisfile.NewIncidentStore(backend.Collection(persis.CollectionIncidents),
-		backend.Collection(persis.CollectionIncidentProviders), enc)
+	incidents, err := persisfile.NewIncidentStore(backend.Collection(persis.CollectionIncidents), enc)
 	require.NoError(t, err)
 	return v2Settings{secrets: secrets, profiles: profiles, notifications: notifications, incidents: incidents}
 }

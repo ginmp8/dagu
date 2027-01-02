@@ -23,7 +23,7 @@ import (
 var encryptedCollections = []string{
 	persis.CollectionConnectionTokens,
 	persis.CollectionGitSync,
-	persis.CollectionIncidentProviders,
+	persis.CollectionIncidents,
 	persis.CollectionNotificationSettings,
 	persis.CollectionNotifications,
 	persis.CollectionOAuthApps,

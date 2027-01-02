@@ -147,7 +147,7 @@ func TestRunGivesNamespacesTheirChannels(t *testing.T) {
 			return planned(ctx, version)
 		}
 		copies := 0
-		return channelsPlanner(in.cfg, func() error {
+		return sharedSettingsPlanner(in.cfg, notificationChannels, func() error {
 			if copies++; copies == 2 {
 				return errKilled
 			}

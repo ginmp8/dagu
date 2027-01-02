@@ -9287,12 +9287,13 @@ paths:
 
     post:
       summary: "Create incident provider"
-      description: "Creates an incident provider. Secret values are accepted in the request but are never returned. Admin only, since providers serve every namespace."
+      description: "Creates an incident provider. Secret values are accepted in the request but are never returned. Manager or admin of the namespace only."
       operationId: "createIncidentProvider"
       tags:
         - "incidents"
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
+        - $ref: "#/components/parameters/NamespaceSelector"
       requestBody:
         required: true
         content:
@@ -9368,12 +9369,13 @@ paths:
 
     put:
       summary: "Update incident provider"
-      description: "Replaces an incident provider. Existing secret values are preserved when omitted. Admin only, since providers serve every namespace."
+      description: "Replaces an incident provider. Existing secret values are preserved when omitted. Manager or admin of the namespace only."
       operationId: "updateIncidentProvider"
       tags:
         - "incidents"
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
+        - $ref: "#/components/parameters/NamespaceSelector"
         - name: providerId
           in: path
           required: true
@@ -9419,12 +9421,13 @@ paths:
 
     delete:
       summary: "Delete incident provider"
-      description: "Deletes an incident provider. Providers referenced by incident routing cannot be deleted. Admin only, since providers serve every namespace."
+      description: "Deletes an incident provider. Providers referenced by the incident routing of the namespace cannot be deleted. Manager or admin of the namespace only."
       operationId: "deleteIncidentProvider"
       tags:
         - "incidents"
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
+        - $ref: "#/components/parameters/NamespaceSelector"
         - name: providerId
           in: path
           required: true
@@ -9461,12 +9464,13 @@ paths:
   /incident-providers/{providerId}/test:
     post:
       summary: "Send a test incident"
-      description: "Sends a test trigger and resolve event to one incident provider. Admin only, since providers serve every namespace."
+      description: "Sends a test trigger and resolve event to one incident provider. Manager or admin of the namespace only."
       operationId: "testIncidentProvider"
       tags:
         - "incidents"
       parameters:
         - $ref: "#/components/parameters/RemoteNode"
+        - $ref: "#/components/parameters/NamespaceSelector"
         - name: providerId
           in: path
           required: true

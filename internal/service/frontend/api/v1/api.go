@@ -241,14 +241,11 @@ type IncidentService interface {
 	GetProvider(ctx context.Context, providerID string) (*incidentmodel.Provider, error)
 	SaveProvider(ctx context.Context, provider *incidentmodel.Provider, updatedBy string) (*incidentmodel.Provider, error)
 	DeleteProvider(ctx context.Context, providerID string) error
-	// CheckProviderUnused returns an error wrapping ErrProviderInUse when
-	// the service's policy sets name the provider.
-	CheckProviderUnused(ctx context.Context, providerID string) error
 	GetPolicySet(ctx context.Context, scope incidentmodel.PolicyScope, workspaceName, dagName string) (*incidentmodel.PolicySet, error)
 	ListPolicySets(ctx context.Context) ([]*incidentmodel.PolicySet, error)
 	SavePolicySet(ctx context.Context, policySet *incidentmodel.PolicySet, updatedBy string) (*incidentmodel.PolicySet, error)
 	DeletePolicySet(ctx context.Context, scope incidentmodel.PolicyScope, workspaceName, dagName string) error
-	SendProviderTest(ctx context.Context, providerID string, opts ...incidentservice.TestOption) (*incidentservice.TestResult, error)
+	SendProviderTest(ctx context.Context, providerID string) (*incidentservice.TestResult, error)
 }
 
 // CloudReportService lets administrators see and choose what the server

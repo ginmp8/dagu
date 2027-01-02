@@ -60,10 +60,10 @@ func SharedQueueDir(paths config.PathsConfig) string {
 }
 
 // The record IDs each collection accepts where a server-wide collection and
-// a namespace collection share a directory, so neither reads the other's.
+// a namespace collection share a directory, so neither reads the other's, or
+// where v2 keeps a monitor's state beside the records.
 var (
-	incidentProviderIDPrefixes     = []string{"providers/"}
-	incidentIDPrefixes             = []string{"policies/", "states/"}
+	incidentIDPrefixes             = []string{"policies/", "providers/", "states/"}
 	notificationSettingsIDPrefixes = []string{"workspace"}
 	notificationIDPrefixes         = []string{"channels/", "dags/", "routes/"}
 	schedulerProcessIDPrefixes     = []string{"down", "paused", "restart_backoff"}
@@ -110,11 +110,6 @@ func serverCollectionSpecs(paths config.PathsConfig) map[string]collectionSpec {
 		persis.CollectionDispatchTasks: {
 			dir:        distributedDir,
 			idPrefixes: []string{"pending/", "claims/", "admissions/"},
-		},
-		persis.CollectionIncidentProviders: {
-			dir:        filepath.Join(paths.DataDir, incidentsDirName),
-			idPrefixes: incidentProviderIDPrefixes,
-			indented:   true,
 		},
 		persis.CollectionLicense: {dir: filepath.Join(paths.DataDir, "license"), indented: true},
 		persis.CollectionNotificationSettings: {

@@ -16,8 +16,6 @@ import (
 
 	"github.com/dagucloud/dagu/v3/api/v1"
 	"github.com/dagucloud/dagu/v3/internal/auth"
-	"github.com/dagucloud/dagu/v3/internal/cmn/logger"
-	"github.com/dagucloud/dagu/v3/internal/cmn/logger/tag"
 	"github.com/dagucloud/dagu/v3/internal/namespace"
 	"github.com/dagucloud/dagu/v3/internal/persis"
 	authservice "github.com/dagucloud/dagu/v3/internal/service/auth"
@@ -438,50 +436,6 @@ func (a *API) dagNotFoundInNamespaceBy(ctx context.Context, name string, err err
 		notFound.Details = map[string]any{"namespaces": others}
 	}
 	return notFound
-}
-
-// errNamespaceSettingsUnreadable is what a check of checkNamespaces returns when
-// a namespace's settings it needs did not open.
-var errNamespaceSettingsUnreadable = errors.New("the namespace's settings cannot be read")
-
-// checkNamespaces calls check with the API of each registered namespace, the
-// default namespace's included, under strict reads. It returns the first
-// error that wraps inUse, naming its namespace. Any other failure, as a
-// record or a namespace's settings that cannot be read, fails the check with
-// 503 naming the namespace, since the check cannot tell that the namespace does
-// not use what it checks. A namespace being deleted counts, since a refused
-// delete keeps its settings.
-func (a *API) checkNamespaces(ctx context.Context, inUse error, check func(context.Context, *API) error) error {
-	ctx = persis.WithStrictReads(ctx)
-	// Every namespace counts, whatever the caller's role in it.
-	namespaces, err := a.namespaceRequests.List(ctx, &auth.User{Role: auth.RoleAdmin})
-	if err != nil {
-		return err
-	}
-	for _, access := range namespaces {
-		p := access.Namespace
-		target, ok := a, true
-		if !strings.EqualFold(p.Name, namespace.DefaultName) {
-			target, ok = a.namespaceAPIs(p)
-		}
-		err := errNamespaceSettingsUnreadable
-		if ok {
-			err = check(ctx, target)
-		}
-		switch {
-		case err == nil:
-		case errors.Is(err, inUse):
-			return fmt.Errorf("namespace %s: %w", p.Name, err)
-		default:
-			logger.Warn(ctx, "Failed to check a namespace's settings", tag.Name(p.Name), tag.Error(err))
-			return &Error{
-				HTTPStatus: http.StatusServiceUnavailable,
-				Code:       api.ErrorCodeInternalError,
-				Message:    fmt.Sprintf("namespace %s: its settings cannot be read", p.Name),
-			}
-		}
-	}
-	return nil
 }
 
 // hasDAG reports whether dags has a DAG called name. A DAG that cannot be

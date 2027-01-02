@@ -32,6 +32,7 @@ import { Switch } from '@/components/ui/switch';
 import Title from '@/components/ui/title';
 import { useSimpleToast } from '@/components/ui/simple-toast';
 import { AppBarContext } from '@/contexts/AppBarContext';
+import { useCanManageIncidentProviders } from '@/contexts/AuthContext';
 import { useNamespaceLabel } from '@/contexts/NamespaceContext';
 import { useClient, useQuery } from '@/hooks/api';
 import { IncidentPolicyScope, IncidentProviderType } from '@/api/v1/schema';
@@ -166,30 +167,41 @@ function IncidentSectionTabs({
   );
 }
 
-function ProvidersHeader({ onAdd }: { onAdd: () => void }): ReactElement {
+function ProvidersHeader({ onAdd }: { onAdd?: () => void }): ReactElement {
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-        <div className="space-y-1">
-          <Title className="tracking-normal">
-            <I18nText text={'Incident Connections'} />
-          </Title>
-          <p className="text-sm text-muted-foreground">
-            <I18nText
-              text={
-                'Connections are configured once, then selected by namespace or workflow incident routing.'
-              }
-            />
-          </p>
-        </div>
-        <PageControls>
-          <Button size="sm" variant="primary" onClick={onAdd}>
-            <Plus className="h-4 w-4" />
-            <I18nText text={'Add connection'} />
-          </Button>
-        </PageControls>
+      <div className="flex min-h-8 flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+        <Title className="tracking-normal">
+          <I18nText text={'Incident Connections'} />
+        </Title>
+        {onAdd && (
+          <PageControls>
+            <Button size="sm" variant="primary" onClick={onAdd}>
+              <Plus className="h-4 w-4" />
+              <I18nText text={'Add connection'} />
+            </Button>
+          </PageControls>
+        )}
       </div>
       <IncidentSectionTabs active="providers" />
+    </div>
+  );
+}
+
+function ProviderHeading({ draft }: { draft: DraftProvider }): ReactElement {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <h2 className="min-w-0 break-words text-sm font-semibold text-foreground">
+        {draft.name || <I18nText text={'New connection'} />}
+      </h2>
+      <Badge variant={draft.enabled ? 'success' : 'default'}>
+        {draft.enabled ? (
+          <I18nText text={'Enabled'} />
+        ) : (
+          <I18nText text={'Disabled'} />
+        )}
+      </Badge>
+      <Badge variant="outline">{providerLabel(draft.type)}</Badge>
     </div>
   );
 }
@@ -241,19 +253,7 @@ function ProviderCard({
     <div className="rounded-md border border-border bg-card p-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
         <div className="min-w-0 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-sm font-semibold text-foreground">
-              {draft.name || <I18nText text={'New connection'} />}
-            </h2>
-            <Badge variant={draft.enabled ? 'success' : 'default'}>
-              {draft.enabled ? (
-                <I18nText text={'Enabled'} />
-              ) : (
-                <I18nText text={'Disabled'} />
-              )}
-            </Badge>
-            <Badge variant="outline">{providerLabel(draft.type)}</Badge>
-          </div>
+          <ProviderHeading draft={draft} />
           <p className="text-sm text-muted-foreground">
             {secretConfigured ? (
               <I18nText
@@ -424,6 +424,7 @@ export function IncidentProvidersPage(): ReactElement {
   const remoteNode = appBarContext.selectedRemoteNode || 'local';
   const client = useClient();
   const { showToast } = useSimpleToast();
+  const canManage = useCanManageIncidentProviders();
   const [drafts, setDrafts] = useState<DraftProvider[]>([]);
   const [newDraft, setNewDraft] = useState<DraftProvider | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -544,7 +545,9 @@ export function IncidentProvidersPage(): ReactElement {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-5 overflow-auto">
-      <ProvidersHeader onAdd={() => setNewDraft(blankProvider())} />
+      <ProvidersHeader
+        onAdd={canManage ? () => setNewDraft(blankProvider()) : undefined}
+      />
       {apiErrorMessage(loadError, 'Failed to load incident connections') && (
         <Alert variant="destructive">
           <AlertTriangle className="h-4 w-4" />
@@ -581,18 +584,27 @@ export function IncidentProvidersPage(): ReactElement {
         </div>
       ) : null}
       <div className="space-y-3">
-        {drafts.map((draft, index) => (
-          <ProviderCard
-            key={draft.id || index}
-            draft={draft}
-            saving={savingId === draft.id}
-            testing={testingId === draft.id}
-            onChange={(next) => updateDraft(index, next)}
-            onSave={() => saveProvider(draft)}
-            onDelete={() => setDeleteDraft(draft)}
-            onTest={() => testProvider(draft)}
-          />
-        ))}
+        {drafts.map((draft, index) =>
+          canManage ? (
+            <ProviderCard
+              key={draft.id || index}
+              draft={draft}
+              saving={savingId === draft.id}
+              testing={testingId === draft.id}
+              onChange={(next) => updateDraft(index, next)}
+              onSave={() => saveProvider(draft)}
+              onDelete={() => setDeleteDraft(draft)}
+              onTest={() => testProvider(draft)}
+            />
+          ) : (
+            <div
+              key={draft.id || index}
+              className="rounded-md border border-border bg-card p-4"
+            >
+              <ProviderHeading draft={draft} />
+            </div>
+          )
+        )}
       </div>
       <I18nProps>
         <ConfirmDialog
@@ -621,14 +633,9 @@ function PoliciesHeader({
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-        <div className="space-y-1">
-          <Title className="tracking-normal">
-            <I18nText text={'Incident Routing'} />
-          </Title>
-          <p className="text-sm text-muted-foreground">
-            <I18nText text={'Effective order is workflow, then namespace.'} />
-          </p>
-        </div>
+        <Title className="tracking-normal">
+          <I18nText text={'Incident Routing'} />
+        </Title>
         <PageControls>
           <Button size="sm" onClick={onSave} disabled={saving}>
             {saving ? (

@@ -5,11 +5,14 @@ package api_test
 
 import (
 	"net/http"
-	"slices"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/dagucloud/dagu/v3/api/v1"
 	"github.com/dagucloud/dagu/v3/internal/license"
+	"github.com/dagucloud/dagu/v3/internal/persis/file"
 	"github.com/dagucloud/dagu/v3/internal/service/frontend"
 	"github.com/dagucloud/dagu/v3/internal/test"
 	"github.com/stretchr/testify/assert"
@@ -48,89 +51,173 @@ func TestIncidentManagement_AcceptsExistingLicenseWithoutFeatureClaim(t *testing
 	assert.Empty(t, result.Providers)
 }
 
-// Providers are server-wide: only admins change or test them, and a
-// developer sees a provider's name and type, never its credentials or a
-// preview of them.
-func TestIncidentManagement_NamespacesAdminOnlyProviders(t *testing.T) {
-	t.Parallel()
-
-	server := setupWebhookTestServer(t)
-	adminToken := getWebhookAdminToken(t, server)
-	developerToken := createRuntimeProfileUserToken(t, server, adminToken, "developer-user", "developer1", api.UserRoleDeveloper)
-	input := api.IncidentProviderInput{}
-	require.NoError(t, input.FromIncidentPagerDutyProviderInputEnvelope(api.IncidentPagerDutyProviderInputEnvelope{
-		Name:      "PagerDuty",
-		Enabled:   true,
-		PagerDuty: api.IncidentPagerDutyProviderInput{RoutingKey: new("pagerduty-routing-key")},
-	}))
-	server.Client().Post("/api/v1/incident-providers", input).
-		WithBearerToken(developerToken).ExpectStatus(http.StatusForbidden).Send(t)
-
-	var provider api.IncidentProvider
-	server.Client().Post("/api/v1/incident-providers", input).
-		WithBearerToken(adminToken).ExpectStatus(http.StatusCreated).Send(t).Unmarshal(t, &provider)
-	listed := server.Client().Get("/api/v1/incident-providers").
-		WithBearerToken(developerToken).ExpectStatus(http.StatusOK).Send(t)
-	var list api.IncidentProviderListResponse
-	listed.Unmarshal(t, &list)
-	idx := slices.IndexFunc(list.Providers, func(p api.IncidentProvider) bool { return p.Id == provider.Id })
-	require.NotEqual(t, -1, idx)
-	got := server.Client().Get("/api/v1/incident-providers/" + provider.Id).
-		WithBearerToken(developerToken).ExpectStatus(http.StatusOK).Send(t)
-	var fetched api.IncidentProvider
-	got.Unmarshal(t, &fetched)
-	// Each answer is checked on its own, since the list and the
-	// detail endpoint build theirs separately.
-	for _, seen := range []api.IncidentProvider{list.Providers[idx], fetched} {
-		assert.Equal(t, "PagerDuty", seen.Name)
-		assert.Equal(t, api.IncidentProviderTypePagerduty, seen.Type)
-		assert.Nil(t, seen.PagerDuty)
-	}
-	for _, body := range []string{listed.Body, got.Body} {
-		assert.NotContains(t, body, "routingKeyPreview")
-		assert.NotContains(t, body, "pagerduty-routing-key")
-	}
-	server.Client().Get("/api/v1/incident-providers/"+provider.Id).
-		WithBearerToken(adminToken).ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &fetched)
-	assert.NotNil(t, fetched.PagerDuty)
-
-	server.Client().Put("/api/v1/incident-providers/"+provider.Id, input).
-		WithBearerToken(developerToken).ExpectStatus(http.StatusForbidden).Send(t)
-	server.Client().Post("/api/v1/incident-providers/"+provider.Id+"/test", nil).
-		WithBearerToken(developerToken).ExpectStatus(http.StatusForbidden).Send(t)
-	server.Client().Delete("/api/v1/incident-providers/" + provider.Id).
-		WithBearerToken(developerToken).ExpectStatus(http.StatusForbidden).Send(t)
+// onCallProvider is an incident provider that cannot be reached, since nothing
+// listens on port 1.
+func onCallProvider(t *testing.T, name string) api.IncidentProviderInput {
+	t.Helper()
+	return onCallProviderAt(t, name, "http://127.0.0.1:1")
 }
 
-// Only admins test a provider, and an admin's test send reports a failed
-// delivery with the transport error itself.
-func TestIncidentManagement_ProviderTestErrors(t *testing.T) {
-	t.Parallel()
-
-	server := setupWebhookTestServer(t)
-	adminToken := getWebhookAdminToken(t, server)
-	// Nothing listens on port 1, so the delivery fails in transport.
-	input := api.IncidentProviderInput{}
+// onCallProviderAt is an incident provider whose endpoint is at address, with
+// a token in its path.
+func onCallProviderAt(t *testing.T, name, address string) api.IncidentProviderInput {
+	t.Helper()
+	var input api.IncidentProviderInput
 	require.NoError(t, input.FromIncidentSolarWindsProviderInputEnvelope(api.IncidentSolarWindsProviderInputEnvelope{
-		Name:    "On-call",
+		Name:    name,
 		Type:    api.IncidentSolarWindsProviderInputEnvelopeTypeSolarwindsIncidentResponse,
 		Enabled: true,
 		SolarWinds: api.IncidentSolarWindsProviderInput{
-			WebhookUrl:          new("http://127.0.0.1:1/hooks/secret-token"),
+			WebhookUrl:          new(address + "/hooks/secret-token"),
 			AllowInsecureHttp:   new(true),
 			AllowPrivateNetwork: new(true),
 		},
 	}))
-	var provider api.IncidentProvider
-	server.Client().Post("/api/v1/incident-providers", input).
-		WithBearerToken(adminToken).ExpectStatus(http.StatusCreated).Send(t).Unmarshal(t, &provider)
+	return input
+}
 
-	var resp api.TestIncidentProviderResponse
-	server.Client().Post("/api/v1/incident-providers/"+provider.Id+"/test", nil).
-		WithBearerToken(adminToken).ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &resp)
-	require.False(t, resp.Result.Delivered)
-	require.NotNil(t, resp.Result.Error)
-	assert.Contains(t, *resp.Result.Error, "secret-token")
+// A manager of a namespace adds, sees, changes, tests, and deletes its
+// incident providers. A developer of it sees a provider's name and type, never
+// its URL or a preview of it, and a manager of another namespace sees nothing
+// (Spec 102 "Roles").
+func TestIncidentManagement_ProvidersNeedNamespaceRole(t *testing.T) {
+	t.Parallel()
+
+	server, adminToken := setupNamespaceDAGsServer(t)
+	key := func(namespace string, role api.UserRole) string {
+		return createAPIKey(t, server, adminToken, newNamespaceAPIKeyRequest(namespace+"-"+string(role),
+			api.NamespaceGrant{Namespace: namespace, Role: role})).Key
+	}
+	manager, developer, other := key("infra", api.UserRoleManager), key("infra", api.UserRoleDeveloper), key("payments", api.UserRoleManager)
+	const query = "?namespace=infra"
+
+	var provider api.IncidentProvider
+	server.Client().Post("/api/v1/incident-providers"+query, onCallProvider(t, "On-call")).
+		WithBearerToken(manager).ExpectStatus(http.StatusCreated).Send(t).Unmarshal(t, &provider)
+	require.NotNil(t, provider.SolarWinds)
+	path := "/api/v1/incident-providers/" + provider.Id
+
+	for token, status := range map[string]int{developer: http.StatusForbidden, other: http.StatusNotFound} {
+		server.Client().Post("/api/v1/incident-providers"+query, onCallProvider(t, "Mine")).
+			WithBearerToken(token).ExpectStatus(status).Send(t)
+		server.Client().Put(path+query, onCallProvider(t, "Mine")).WithBearerToken(token).ExpectStatus(status).Send(t)
+		server.Client().Post(path+"/test"+query, nil).WithBearerToken(token).ExpectStatus(status).Send(t)
+		server.Client().Delete(path + query).WithBearerToken(token).ExpectStatus(status).Send(t)
+	}
+	server.Client().Get(path + query).WithBearerToken(other).ExpectStatus(http.StatusNotFound).Send(t)
+
+	// Each answer is checked on its own, since the list and the
+	// detail endpoint build theirs separately.
+	seenBy := func(token string) []api.IncidentProvider {
+		var list api.IncidentProviderListResponse
+		server.Client().Get("/api/v1/incident-providers"+query).
+			WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &list)
+		require.Len(t, list.Providers, 1)
+		var fetched api.IncidentProvider
+		server.Client().Get(path+query).
+			WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &fetched)
+		return append(list.Providers, fetched)
+	}
+	for _, seen := range seenBy(developer) {
+		assert.Equal(t, "On-call", seen.Name)
+		assert.Equal(t, api.IncidentProviderTypeSolarwindsIncidentResponse, seen.Type)
+		assert.Nil(t, seen.SolarWinds)
+	}
+	for _, seen := range seenBy(manager) {
+		assert.NotNil(t, seen.SolarWinds)
+	}
+
+	endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "no route for "+r.URL.Path, http.StatusNotFound)
+	}))
+	t.Cleanup(endpoint.Close)
+	// A manager sees why the delivery failed, but not the saved URL, which an
+	// endpoint can repeat in its answer.
+	for address, cause := range map[string]string{"http://127.0.0.1:1": "dial tcp 127.0.0.1:1", endpoint.URL: "HTTP 404"} {
+		server.Client().Put(path+query, onCallProviderAt(t, "Renamed", address)).
+			WithBearerToken(manager).ExpectStatus(http.StatusOK).Send(t)
+		var sent api.TestIncidentProviderResponse
+		server.Client().Post(path+"/test"+query, nil).
+			WithBearerToken(manager).ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &sent)
+		require.NotNil(t, sent.Result.Error)
+		assert.Contains(t, *sent.Result.Error, cause)
+		assert.NotContains(t, *sent.Result.Error, "secret-token")
+	}
+
+	server.Client().Delete(path + query).WithBearerToken(manager).ExpectStatus(http.StatusNoContent).Send(t)
+}
+
+// An incident provider belongs to one namespace, the default one when the
+// request names none, and only that namespace's routing can name it.
+func TestIncidentManagement_ProvidersStayInNamespace(t *testing.T) {
+	t.Parallel()
+
+	server, token := setupNamespaceDAGsServer(t)
+	create := func(query string) string {
+		var provider api.IncidentProvider
+		server.Client().Post("/api/v1/incident-providers"+query, onCallProvider(t, "On-call")).
+			WithBearerToken(token).ExpectStatus(http.StatusCreated).Send(t).Unmarshal(t, &provider)
+		return provider.Id
+	}
+	ids := func(query string) []string {
+		var list api.IncidentProviderListResponse
+		server.Client().Get("/api/v1/incident-providers"+query).
+			WithBearerToken(token).ExpectStatus(http.StatusOK).Send(t).Unmarshal(t, &list)
+		ids := []string{}
+		for _, provider := range list.Providers {
+			ids = append(ids, provider.Id)
+		}
+		return ids
+	}
+	route := func(query, provider string) int {
+		return server.Client().Put("/api/v1/incident-policies/namespace"+query, api.IncidentPolicySetInput{
+			Enabled:  true,
+			Policies: []api.IncidentPolicyInput{{ProviderId: provider, Enabled: true, Severity: api.IncidentSeverityError}},
+		}).WithBearerToken(token).Send(t).Response.StatusCode()
+	}
+	remove := func(query, provider string) int {
+		return server.Client().Delete("/api/v1/incident-providers/" + provider + query).
+			WithBearerToken(token).Send(t).Response.StatusCode()
+	}
+
+	own, infra := create(""), create("?namespace=infra")
+	assert.Equal(t, []string{own}, ids("?namespace=default"))
+	assert.Equal(t, []string{infra}, ids("?namespace=infra"))
+	assert.Empty(t, ids("?namespace=payments"))
+	assert.Equal(t, http.StatusNotFound, remove("?namespace=payments", infra))
+
+	assert.Equal(t, http.StatusNotFound, route("", infra))
+	assert.Equal(t, http.StatusOK, route("?namespace=infra", infra))
+	assert.Equal(t, http.StatusConflict, remove("?namespace=infra", infra))
+	assert.Equal(t, http.StatusNoContent, remove("", own))
+}
+
+// Deleting a provider fails closed: while the namespace's policies cannot be
+// read, the provider stays. Those of another namespace take no part.
+func TestIncidentManagement_ProviderDeleteNeedsReadablePolicies(t *testing.T) {
+	t.Parallel()
+
+	server, token := setupNamespaceDAGsServer(t)
+	paths, err := file.NamespaceStorePaths(server.Config, "infra")
+	require.NoError(t, err)
+	policies := filepath.Join(paths.SettingsDir, "incidents", "policies", "global.json")
+	for _, tt := range []struct {
+		query            string
+		deleted, fetched int
+	}{
+		{"?namespace=infra", http.StatusInternalServerError, http.StatusOK},
+		{"", http.StatusNoContent, http.StatusNotFound},
+	} {
+		var provider api.IncidentProvider
+		server.Client().Post("/api/v1/incident-providers"+tt.query, onCallProvider(t, "On-call")).
+			WithBearerToken(token).ExpectStatus(http.StatusCreated).Send(t).Unmarshal(t, &provider)
+		require.NoError(t, os.MkdirAll(filepath.Dir(policies), 0o750))
+		require.NoError(t, os.WriteFile(policies, []byte("{not json"), 0o600))
+
+		path := "/api/v1/incident-providers/" + provider.Id + tt.query
+		server.Client().Delete(path).WithBearerToken(token).ExpectStatus(tt.deleted).Send(t)
+		server.Client().Get(path).WithBearerToken(token).ExpectStatus(tt.fetched).Send(t)
+	}
 }
 
 func TestIncidentManagement_NamespaceAndDAGPolicySets(t *testing.T) {

@@ -64,28 +64,22 @@ func NewDAGSettingsStore(cfg *config.Config, col persis.Collection) (dagsettings
 	return store.NewDAGSettingsStore(col)
 }
 
-// NewIncidentStore creates an incident store that keeps a namespace's policies
-// and states in col and the server-wide providers in providers.
-func NewIncidentStore(col, providers persis.Collection, enc *crypto.Encryptor) (incident.Store, error) {
-	if err := createCollectionDirs(providers, "incident store", 0o750, "", "providers"); err != nil {
-		return nil, err
-	}
+// NewIncidentStore creates an incident store that keeps a namespace's
+// providers, policies, and states in col.
+func NewIncidentStore(col persis.Collection, enc *crypto.Encryptor) (incident.Store, error) {
 	if err := createCollectionDirs(
 		col,
 		"incident store",
 		0o750,
 		"",
+		"providers",
 		"policies/workspaces",
 		"policies/dags",
 		"states",
 	); err != nil {
 		return nil, err
 	}
-	providerStore, err := store.NewIncidentProviderStore(providers, enc)
-	if err != nil {
-		return nil, err
-	}
-	return store.NewIncidentStore(col, providerStore)
+	return store.NewIncidentStore(col, enc)
 }
 
 // NewNotificationStore creates a notification store that keeps a namespace's

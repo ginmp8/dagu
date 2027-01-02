@@ -99,8 +99,9 @@ func TestPreviewChangesNothing(t *testing.T) {
 // copy of: each global secret but one whose ref the workspace has a secret
 // of, each named profile, each global profile default but one of a key the
 // workspace's defaults set, the global routes and policies of a workspace
-// whose own set inherited them, and each channel that the workspace's rules or
-// those of its DAGs name. It reads the settings without writing.
+// whose own set inherited them, and each channel and incident provider that
+// the rules and policies of the workspace or of its DAGs name. It reads the
+// settings without writing.
 func TestPreviewListsCopiedSettings(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -140,10 +141,7 @@ func TestPreviewListsCopiedSettings(t *testing.T) {
 	require.NoError(t, v2.notifications.SaveRouteSet(ctx, &notification.RouteSet{
 		ID: "c", Scope: notification.RouteScopeWorkspace, Workspace: "con", Enabled: true, Routes: []notification.Route{route},
 	}))
-	policy := incident.Policy{ID: "p", ProviderID: "pd", Enabled: true, Severity: incident.SeverityCritical}
-	require.NoError(t, v2.incidents.SavePolicySet(ctx, &incident.PolicySet{
-		ID: "g", Scope: incident.PolicyScopeGlobal, Enabled: true, Policies: []incident.Policy{policy},
-	}))
+	putSharedProviders(t, in.cfg)
 	require.NoError(t, v2.incidents.SavePolicySet(ctx, &incident.PolicySet{
 		ID: "b", Scope: incident.PolicyScopeWorkspace, Workspace: "billing", Enabled: true, InheritParent: true,
 	}))
@@ -164,7 +162,9 @@ func TestPreviewListsCopiedSettings(t *testing.T) {
 		"notification routes (namespaces billing)",
 		"notification channel Finance (namespaces billing)",
 		"notification channel On call (namespaces billing, con-2)",
-		"incident policies (namespaces billing, con-2)",
+		"incident policies (namespaces billing)",
+		"incident provider dag (namespaces billing)",
+		"incident provider shared (namespaces billing, con-2)",
 	}, report.Attention[i].Items)
 }
 

@@ -5,18 +5,25 @@ import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
 
+import { IncidentProviderType } from '@/api/v1/schema';
 import { AppBarContext } from '@/contexts/AppBarContext';
 
-vi.hoisted(() => {
+const mocks = vi.hoisted(() => {
   vi.stubGlobal('getConfig', () => ({
     apiURL: '/api/v1',
     authMode: 'builtin',
   }));
+  return { canManage: false, data: undefined as unknown };
 });
+
+vi.mock('@/contexts/AuthContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/contexts/AuthContext')>()),
+  useCanManageIncidentProviders: () => mocks.canManage,
+}));
 
 vi.mock('@/hooks/api', () => ({
   useClient: () => ({ PUT: vi.fn() }),
-  useQuery: () => ({ isLoading: false, mutate: vi.fn() }),
+  useQuery: () => ({ data: mocks.data, isLoading: false, mutate: vi.fn() }),
 }));
 
 vi.mock('@/components/ui/simple-toast', async (importOriginal) => ({
@@ -81,9 +88,6 @@ describe('IncidentPoliciesPage', () => {
       </MemoryRouter>
     );
 
-    expect(
-      screen.getByText('Effective order is workflow, then namespace.')
-    ).toBeVisible();
     expect(screen.getByText('Payments namespace')).toBeVisible();
     expect(screen.queryByText('Global')).not.toBeInTheDocument();
     expect(screen.queryByText('Workspace')).not.toBeInTheDocument();
@@ -91,8 +95,14 @@ describe('IncidentPoliciesPage', () => {
 });
 
 describe('IncidentProvidersPage', () => {
-  // Namespace and workflow routing select connections.
-  it('leaves Global and workspace routing out', () => {
+  const provider = {
+    id: 'on-call',
+    name: 'On-call',
+    type: IncidentProviderType.pagerduty,
+    enabled: true,
+  };
+
+  function renderProviders() {
     render(
       <MemoryRouter>
         <AppBarContext.Provider
@@ -102,11 +112,42 @@ describe('IncidentProvidersPage', () => {
         </AppBarContext.Provider>
       </MemoryRouter>
     );
+  }
 
-    expect(
-      screen.getByText(
-        'Connections are configured once, then selected by namespace or workflow incident routing.'
-      )
-    ).toBeVisible();
+  it('shows a manager of the namespace every control', () => {
+    mocks.canManage = true;
+    mocks.data = {
+      providers: [
+        {
+          ...provider,
+          pagerDuty: { routingKeyConfigured: true, routingKeyPreview: 'ab…yz' },
+        },
+      ],
+    };
+    renderProviders();
+
+    for (const name of [
+      'Add connection',
+      'Test',
+      'Save',
+      'Delete incident connection',
+    ]) {
+      expect(screen.getByRole('button', { name })).toBeEnabled();
+    }
+    expect(screen.getByText('Secret configured (ab…yz)')).toBeVisible();
+  });
+
+  // The server sends such a user the name and type alone, so the page must
+  // not say that the secret is missing.
+  it('shows the name and type alone to others', () => {
+    mocks.canManage = false;
+    mocks.data = { providers: [provider] };
+    renderProviders();
+
+    expect(screen.getByRole('heading', { name: 'On-call' })).toBeVisible();
+    expect(screen.getByText('PagerDuty')).toBeVisible();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(screen.queryByText('Secret not configured')).not.toBeInTheDocument();
   });
 });

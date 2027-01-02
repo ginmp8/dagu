@@ -68,7 +68,6 @@ func TestFileBackendPreservesCollectionLayout(t *testing.T) {
 		{persis.CollectionDAGState, paths.DAGStateDir, false},
 		{persis.CollectionDispatchTasks, distributedDir, false},
 		{persis.CollectionHostKeys, filepath.Join(dataDir, "host-keys"), true},
-		{persis.CollectionIncidentProviders, filepath.Join(dataDir, "incidents"), true},
 		{persis.CollectionIncidents, filepath.Join(dataDir, "incidents"), true},
 		{persis.CollectionInventories, filepath.Join(dataDir, "inventories"), true},
 		{persis.CollectionLicense, filepath.Join(dataDir, "license"), true},
@@ -98,7 +97,6 @@ func TestFileBackendPreservesCollectionLayout(t *testing.T) {
 	// their own.
 	probeIDs := map[string]string{
 		persis.CollectionDispatchTasks:        "pending/probe",
-		persis.CollectionIncidentProviders:    "providers/probe",
 		persis.CollectionIncidents:            "states/probe",
 		persis.CollectionNotificationSettings: "workspace",
 		persis.CollectionNotifications:        "routes/probe",
@@ -171,11 +169,6 @@ func TestFileBackendSplitCollectionsKeepTheirRecords(t *testing.T) {
 			persis.CollectionNotificationSettings, persis.CollectionNotifications,
 			[]string{"workspace"},
 			[]string{"channels/ops", "dags/etl", "routes/global", "routes/workspaces/ops"},
-		},
-		{
-			persis.CollectionIncidentProviders, persis.CollectionIncidents,
-			[]string{"providers/pagerduty"},
-			[]string{"policies/global", "policies/dags/etl", "states/open"},
 		},
 	}
 	for _, tt := range tests {

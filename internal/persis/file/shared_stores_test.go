@@ -55,11 +55,7 @@ func TestNewIncidentStorePreservesFileLayout(t *testing.T) {
 	backend := persisfile.NewBackend(config.PathsConfig{DataDir: dataDir})
 	enc, err := crypto.NewEncryptor("test-key")
 	require.NoError(t, err)
-	s, err := persisfile.NewIncidentStore(
-		backend.Collection(persis.CollectionIncidents),
-		backend.Collection(persis.CollectionIncidentProviders),
-		enc,
-	)
+	s, err := persisfile.NewIncidentStore(backend.Collection(persis.CollectionIncidents), enc)
 	require.NoError(t, err)
 
 	for _, subdir := range []string{"providers", "policies/workspaces", "policies/dags", "states"} {
@@ -175,11 +171,7 @@ func TestCollectionStoresPreserveCorruptFileHandling(t *testing.T) {
 	assert.Error(t, err)
 
 	incidentDir := filepath.Join(dataDir, "incidents")
-	incidentStore, err := persisfile.NewIncidentStore(
-		backend.Collection(persis.CollectionIncidents),
-		backend.Collection(persis.CollectionIncidentProviders),
-		enc,
-	)
+	incidentStore, err := persisfile.NewIncidentStore(backend.Collection(persis.CollectionIncidents), enc)
 	require.NoError(t, err)
 	providerPath := filepath.Join(incidentDir, "providers", hashedFileName("provider-1"))
 	require.NoError(t, os.WriteFile(providerPath, []byte("{"), 0o600))

@@ -36,9 +36,10 @@ func versionPlanner(
 		5: serverQueuesPlanner(cfg, held),
 		6: connectionsPlanner(cfg),
 		// renameLegacyLayout does the work of version 7 before it is planned.
-		7: func(context.Context) ([]move, error) { return nil, nil },
-		8: baseConfigPlanner(cfg, held),
-		9: channelsPlanner(cfg, held),
+		7:  func(context.Context) ([]move, error) { return nil, nil },
+		8:  baseConfigPlanner(cfg, held),
+		9:  sharedSettingsPlanner(cfg, notificationChannels, held),
+		10: sharedSettingsPlanner(cfg, incidentProviders, held),
 	}
 	return func(ctx context.Context, version int) ([]move, error) {
 		plan, ok := planners[version]

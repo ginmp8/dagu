@@ -3589,7 +3589,7 @@ export interface paths {
         put?: never;
         /**
          * Create incident provider
-         * @description Creates an incident provider. Secret values are accepted in the request but are never returned. Admin only, since providers serve every namespace.
+         * @description Creates an incident provider. Secret values are accepted in the request but are never returned. Manager or admin of the namespace only.
          */
         post: operations["createIncidentProvider"];
         delete?: never;
@@ -3612,13 +3612,13 @@ export interface paths {
         get: operations["getIncidentProvider"];
         /**
          * Update incident provider
-         * @description Replaces an incident provider. Existing secret values are preserved when omitted. Admin only, since providers serve every namespace.
+         * @description Replaces an incident provider. Existing secret values are preserved when omitted. Manager or admin of the namespace only.
          */
         put: operations["updateIncidentProvider"];
         post?: never;
         /**
          * Delete incident provider
-         * @description Deletes an incident provider. Providers referenced by incident routing cannot be deleted. Admin only, since providers serve every namespace.
+         * @description Deletes an incident provider. Providers referenced by the incident routing of the namespace cannot be deleted. Manager or admin of the namespace only.
          */
         delete: operations["deleteIncidentProvider"];
         options?: never;
@@ -3637,7 +3637,7 @@ export interface paths {
         put?: never;
         /**
          * Send a test incident
-         * @description Sends a test trigger and resolve event to one incident provider. Admin only, since providers serve every namespace.
+         * @description Sends a test trigger and resolve event to one incident provider. Manager or admin of the namespace only.
          */
         post: operations["testIncidentProvider"];
         delete?: never;
@@ -25670,6 +25670,8 @@ export interface operations {
             query?: {
                 /** @description name of the remote node */
                 remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the namespace the request addresses, matched without regard to case. Omitted means the default namespace. A namespace the caller cannot see answers 404, as a missing one does. */
+                namespace?: components["parameters"]["NamespaceSelector"];
             };
             header?: never;
             path?: never;
@@ -25778,6 +25780,8 @@ export interface operations {
             query?: {
                 /** @description name of the remote node */
                 remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the namespace the request addresses, matched without regard to case. Omitted means the default namespace. A namespace the caller cannot see answers 404, as a missing one does. */
+                namespace?: components["parameters"]["NamespaceSelector"];
             };
             header?: never;
             path: {
@@ -25843,6 +25847,8 @@ export interface operations {
             query?: {
                 /** @description name of the remote node */
                 remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the namespace the request addresses, matched without regard to case. Omitted means the default namespace. A namespace the caller cannot see answers 404, as a missing one does. */
+                namespace?: components["parameters"]["NamespaceSelector"];
             };
             header?: never;
             path: {
@@ -25902,6 +25908,8 @@ export interface operations {
             query?: {
                 /** @description name of the remote node */
                 remoteNode?: components["parameters"]["RemoteNode"];
+                /** @description Name of the namespace the request addresses, matched without regard to case. Omitted means the default namespace. A namespace the caller cannot see answers 404, as a missing one does. */
+                namespace?: components["parameters"]["NamespaceSelector"];
             };
             header?: never;
             path: {

@@ -465,8 +465,6 @@ export const baseEnglish = {
   Connection: 'Connection',
   'Connection disabled': 'Connection disabled',
   Connections: 'Connections',
-  'Connections are configured once, then selected by namespace or workflow incident routing.':
-    'Connections are configured once, then selected by namespace or workflow incident routing.',
   'console.dagu.sh': 'console.dagu.sh',
   'Continue scanning': 'Continue scanning',
   'Coordinator Service': 'Coordinator Service',
@@ -674,8 +672,6 @@ export const baseEnglish = {
   'Edit workflow': 'Edit workflow',
   Edited: 'Edited',
   'Effective Inherited Routes': 'Effective Inherited Routes',
-  'Effective order is workflow, then namespace.':
-    'Effective order is workflow, then namespace.',
   'Eligible steps execute and replace their materializations only after success.':
     'Eligible steps execute and replace their materializations only after success.',
   'Email body template': 'Email body template',

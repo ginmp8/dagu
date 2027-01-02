@@ -13,6 +13,7 @@ import (
 
 	"github.com/dagucloud/dagu/v3/internal/cmn/config"
 	"github.com/dagucloud/dagu/v3/internal/connection/identity"
+	"github.com/dagucloud/dagu/v3/internal/incident"
 	"github.com/dagucloud/dagu/v3/internal/namespace"
 	"github.com/dagucloud/dagu/v3/internal/persis"
 	persisfile "github.com/dagucloud/dagu/v3/internal/persis/file"
@@ -41,6 +42,20 @@ func TestHoldsEncryptedValues(t *testing.T) {
 			assertEncryptedValues(t, cfg, true)
 		})
 	}
+
+	t.Run("IncidentProvider", func(t *testing.T) {
+		cfg := namespaceStoresConfig(t)
+		settings, err := persisfile.NewNamespaceSettings(cfg, persisfile.NewServerStores(cfg), namespace.DefaultName)
+		require.NoError(t, err)
+		incidents, err := settings.IncidentStore()
+		require.NoError(t, err)
+		assertEncryptedValues(t, cfg, false)
+
+		require.NoError(t, incidents.SaveProvider(ctx, &incident.Provider{
+			ID: "ops", Type: incident.ProviderPagerDuty, PagerDuty: &incident.PagerDutyProvider{RoutingKey: "key"},
+		}))
+		assertEncryptedValues(t, cfg, true)
+	})
 
 	t.Run("Server", func(t *testing.T) {
 		cfg := namespaceStoresConfig(t)

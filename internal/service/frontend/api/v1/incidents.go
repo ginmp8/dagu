@@ -12,6 +12,7 @@ import (
 	"github.com/dagucloud/dagu/v3/api/v1"
 	"github.com/dagucloud/dagu/v3/internal/audit"
 	incidentmodel "github.com/dagucloud/dagu/v3/internal/incident"
+	"github.com/dagucloud/dagu/v3/internal/persis"
 	incidentservice "github.com/dagucloud/dagu/v3/internal/service/incident"
 )
 
@@ -30,7 +31,7 @@ func (a *API) ListIncidentProviders(ctx context.Context, _ api.ListIncidentProvi
 		return nil, err
 	}
 	out := toAPIIncidentProviders(providers)
-	if !a.deliveryDetailsVisible(ctx) {
+	if a.requireManagerInScope(ctx) != nil {
 		for i := range out {
 			out[i] = incidentProviderSummary(out[i])
 		}
@@ -76,7 +77,7 @@ func (a *API) GetIncidentProvider(ctx context.Context, request api.GetIncidentPr
 		return nil, err
 	}
 	out := toAPIIncidentProvider(provider)
-	if !a.deliveryDetailsVisible(ctx) {
+	if a.requireManagerInScope(ctx) != nil {
 		out = incidentProviderSummary(out)
 	}
 	return api.GetIncidentProvider200JSONResponse(out), nil
@@ -122,16 +123,9 @@ func (a *API) DeleteIncidentProvider(ctx context.Context, request api.DeleteInci
 	if err := a.requireProviderManagement(ctx); err != nil {
 		return nil, err
 	}
-	err := a.checkNamespaces(ctx, incidentmodel.ErrProviderInUse, func(ctx context.Context, target *API) error {
-		if target.incidentService == nil {
-			return errNamespaceSettingsUnreadable
-		}
-		return target.incidentService.CheckProviderUnused(ctx, request.ProviderId)
-	})
-	if err == nil {
-		err = a.incidentService.DeleteProvider(ctx, request.ProviderId)
-	}
-	if err != nil {
+	// Policies that cannot be read may name the provider, so they refuse the
+	// deletion.
+	if err := a.incidentService.DeleteProvider(persis.WithStrictReads(ctx), request.ProviderId); err != nil {
 		switch {
 		case errors.Is(err, incidentmodel.ErrProviderNotFound):
 			return nil, incidentNotFound(err.Error())
@@ -155,11 +149,7 @@ func (a *API) TestIncidentProvider(ctx context.Context, request api.TestIncident
 	if err := a.requireProviderManagement(ctx); err != nil {
 		return nil, err
 	}
-	var opts []incidentservice.TestOption
-	if !a.deliveryErrorsVisible(ctx) {
-		opts = append(opts, incidentservice.HideProviderErrors())
-	}
-	result, err := a.incidentService.SendProviderTest(ctx, request.ProviderId, opts...)
+	result, err := a.incidentService.SendProviderTest(ctx, request.ProviderId)
 	if err != nil {
 		switch {
 		case errors.Is(err, incidentmodel.ErrProviderNotFound):
@@ -298,13 +288,13 @@ func (a *API) requireIncidentManagement(ctx context.Context) error {
 	return a.requireLicensedIncidentManagement()
 }
 
-// requireProviderManagement guards changing an incident provider. Providers
-// are server-wide, and only admins change them.
+// requireProviderManagement guards changing and testing an incident provider.
+// The error of a failed test can name the provider's host.
 func (a *API) requireProviderManagement(ctx context.Context) error {
 	if err := a.requireIncidentManagement(ctx); err != nil {
 		return err
 	}
-	return a.requireAdmin(ctx)
+	return a.requireManagerInScope(ctx)
 }
 
 func incidentRequestError(err error) bool {
@@ -412,8 +402,9 @@ func toAPIIncidentProviders(providers []*incidentmodel.Provider) []api.IncidentP
 	return out
 }
 
-// incidentProviderSummary keeps the fields of a provider that every user
-// whose policies name it may see, and none of its URL or credentials.
+// incidentProviderSummary keeps the fields of a provider that a user who
+// manages policies but no providers may see, and none of its URL or
+// credentials.
 func incidentProviderSummary(provider api.IncidentProvider) api.IncidentProvider {
 	return api.IncidentProvider{
 		Id:        provider.Id,

@@ -478,8 +478,6 @@ export const baseGerman = {
   Connection: 'Verbindung',
   'Connection disabled': 'Verbindung aus',
   Connections: 'Verbindungen',
-  'Connections are configured once, then selected by namespace or workflow incident routing.':
-    'Verbindungen werden einmal eingerichtet und dann von der Störungsweiterleitung des Namespaces oder Ablaufs gewählt.',
   'console.dagu.sh': 'console.dagu.sh',
   'Continue scanning': 'Weiter durchsuchen',
   'Coordinator Service': 'Coordinator-Dienst',
@@ -687,8 +685,6 @@ export const baseGerman = {
   'Edit workflow': 'Ablauf bearbeiten',
   Edited: 'Bearbeitet',
   'Effective Inherited Routes': 'Wirksame geerbte Wege',
-  'Effective order is workflow, then namespace.':
-    'Reihenfolge: Ablauf, dann Namespace.',
   'Eligible steps execute and replace their materializations only after success.':
     'Infrage kommende Schritte laufen und ersetzen ihre Ergebnisse erst nach Erfolg.',
   'Email body template': 'Vorlage E-Mail-Text',

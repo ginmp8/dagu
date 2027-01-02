@@ -20,63 +20,13 @@ import (
 	"github.com/dagucloud/dagu/v3/internal/persis/testutil"
 )
 
-// newMemoryIncidentStore returns an incident store and the collection that
-// holds its providers.
+// newMemoryIncidentStore returns an incident store and its collection.
 func newMemoryIncidentStore(t *testing.T) (*store.IncidentStore, persis.Collection) {
 	t.Helper()
-	backend := testutil.NewMemoryBackend()
-	providers := backend.Collection(persis.CollectionIncidentProviders)
-	providerStore, err := store.NewIncidentProviderStore(providers, newTestEncryptor(t))
+	col := testutil.NewMemoryBackend().Collection(persis.CollectionIncidents)
+	s, err := store.NewIncidentStore(col, newTestEncryptor(t))
 	require.NoError(t, err)
-	s, err := store.NewIncidentStore(backend.Collection(persis.CollectionIncidents), providerStore)
-	require.NoError(t, err)
-	return s, providers
-}
-
-// Two namespaces' stores share the server's providers and keep their own
-// policies and incident states.
-func TestIncidentStoreSharesProvidersAcrossNamespaces(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	providers, err := store.NewIncidentProviderStore(
-		testutil.NewMemoryBackend().Collection(persis.CollectionIncidentProviders),
-		newTestEncryptor(t),
-	)
-	require.NoError(t, err)
-	newNamespaceStore := func() *store.IncidentStore {
-		s, err := store.NewIncidentStore(testutil.NewMemoryBackend().Collection(persis.CollectionIncidents), providers)
-		require.NoError(t, err)
-		return s
-	}
-	weather, billing := newNamespaceStore(), newNamespaceStore()
-
-	provider, err := incident.NormalizeProvider(&incident.Provider{
-		Name: "PagerDuty", Type: incident.ProviderPagerDuty, Enabled: true,
-		PagerDuty: &incident.PagerDutyProvider{RoutingKey: "routing-key"},
-	}, "admin")
-	require.NoError(t, err)
-	require.NoError(t, weather.SaveProvider(ctx, provider))
-	shared, err := billing.GetProvider(ctx, provider.ID)
-	require.NoError(t, err)
-	assert.Equal(t, "PagerDuty", shared.Name)
-
-	policySet, err := incident.NormalizePolicySet(&incident.PolicySet{
-		ID: "global", Scope: incident.PolicyScopeGlobal, Enabled: true,
-	}, "admin")
-	require.NoError(t, err)
-	require.NoError(t, weather.SavePolicySet(ctx, policySet))
-	state, err := incident.NormalizeState(&incident.IncidentState{
-		ProviderID: provider.ID, PolicyID: "policy-1", DAGName: "daily", DedupKey: "dagu:daily",
-		Status: incident.IncidentStatusOpen,
-	})
-	require.NoError(t, err)
-	require.NoError(t, weather.SaveState(ctx, state))
-
-	_, err = billing.GetPolicySet(ctx, incident.PolicyScopeGlobal, "", "")
-	assert.ErrorIs(t, err, incident.ErrPolicySetNotFound)
-	open, err := billing.ListOpenStates(ctx)
-	require.NoError(t, err)
-	assert.Empty(t, open)
+	return s, col
 }
 
 func TestIncidentStoreEncryptsProviderSecrets(t *testing.T) {
@@ -112,7 +62,7 @@ func TestIncidentStoreEncryptsProviderSecrets(t *testing.T) {
 	require.NotNil(t, loaded.PagerDuty)
 	assert.Equal(t, "pagerduty-routing-key", loaded.PagerDuty.RoutingKey)
 
-	unencrypted, err := store.NewIncidentProviderStore(testutil.NewMemoryBackend().Collection(persis.CollectionIncidentProviders), nil)
+	unencrypted, err := store.NewIncidentStore(testutil.NewMemoryBackend().Collection(persis.CollectionIncidents), nil)
 	require.NoError(t, err)
 	assert.ErrorIs(t, unencrypted.SaveProvider(ctx, provider), incident.ErrSecretStoreMissing)
 }
@@ -210,15 +160,10 @@ func TestIncidentStoreStrictReads(t *testing.T) {
 	for _, id := range []string{"policies/global", "policies/dags/etl"} {
 		t.Run(id, func(t *testing.T) {
 			t.Parallel()
-			backend := testutil.NewMemoryBackend()
-			providers, err := store.NewIncidentProviderStore(backend.Collection(persis.CollectionIncidentProviders), newTestEncryptor(t))
-			require.NoError(t, err)
-			policies := backend.Collection(persis.CollectionIncidents)
-			s, err := store.NewIncidentStore(policies, providers)
-			require.NoError(t, err)
-			require.NoError(t, policies.Put(ctx, &persis.Record{ID: id, Data: []byte("{not json")}))
+			s, col := newMemoryIncidentStore(t)
+			require.NoError(t, col.Put(ctx, &persis.Record{ID: id, Data: []byte("{not json")}))
 
-			_, err = s.ListPolicySets(ctx)
+			_, err := s.ListPolicySets(ctx)
 			require.NoError(t, err)
 			_, err = s.ListPolicySets(persis.WithStrictReads(ctx))
 			assert.Error(t, err)

@@ -17,6 +17,7 @@ import {
   useCanChangeNotificationChannels,
   useCanExecute,
   useCanManageAPIKeys,
+  useCanManageIncidentProviders,
   useCanManageNotifications,
   useCanManageViews,
   useCanManageWebhooks,
@@ -442,6 +443,23 @@ describe('namespace-scoped permission hooks', () => {
         { id: 'user-1', username: 'grantee' },
         namespaceRole,
         () => ({ manage: useCanManageAPIKeys() })
+      );
+
+      await waitFor(() => expect(result.current.user).not.toBeNull());
+      expect(result.current.manage).toBe(manage);
+    }
+  );
+
+  it.each([
+    { namespaceRole: UserRole.manager, manage: true },
+    { namespaceRole: UserRole.developer, manage: false },
+  ])(
+    'let a $namespaceRole grant manage incident providers: $manage',
+    async ({ namespaceRole, manage }) => {
+      const { result } = renderInNamespace(
+        { id: 'user-1', username: 'grantee' },
+        namespaceRole,
+        () => ({ manage: useCanManageIncidentProviders() })
       );
 
       await waitFor(() => expect(result.current.user).not.toBeNull());

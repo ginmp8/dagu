@@ -439,6 +439,10 @@ export function useCanManageProfiles(): boolean {
   return useCanManageSecrets();
 }
 
+export function useCanManageIncidentProviders(): boolean {
+  return useCanManageSecrets();
+}
+
 export function useCanViewEventLogs(): boolean {
   const { user } = useAuth();
   const config = useConfig();

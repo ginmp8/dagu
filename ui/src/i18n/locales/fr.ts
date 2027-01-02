@@ -480,8 +480,6 @@ export const baseFrench = {
   Connection: 'Connexion',
   'Connection disabled': 'Connexion désactivée',
   Connections: 'Connexions',
-  'Connections are configured once, then selected by namespace or workflow incident routing.':
-    'Les connexions sont configurées une seule fois, puis sélectionnées par le routage des incidents de l’espace de noms ou du workflow.',
   'console.dagu.sh': 'console.dagu.sh',
   'Continue scanning': 'Poursuivre l’analyse',
   'Coordinator Service': 'Service coordinateur',
@@ -695,8 +693,6 @@ export const baseFrench = {
   'Edit workflow': 'Modifier le workflow',
   Edited: 'Modifié',
   'Effective Inherited Routes': 'Routes héritées effectives',
-  'Effective order is workflow, then namespace.':
-    'Ordre appliqué\u00a0: workflow, puis espace de noms.',
   'Eligible steps execute and replace their materializations only after success.':
     'Les étapes éligibles s’exécutent et ne remplacent leurs matérialisations qu’après un succès.',
   'Email body template': 'Modèle du corps de l’e-mail',

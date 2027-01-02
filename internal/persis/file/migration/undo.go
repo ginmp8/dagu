@@ -427,6 +427,14 @@ func (u *Undo) giveBack(ctx context.Context, restore restoreFile) error {
 	// The stores of the copy come back as v2 left them, in place of what
 	// the namespaces hold now, which goes aside with what is left of them.
 	for _, s := range restore.Stores {
+		// join would give a directory that v2 lacks back whole, with the store
+		// in it, so the directory that holds the store is made first.
+		if err := u.held(); err != nil {
+			return err
+		}
+		if err := fileutil.MkdirAll(filepath.Dir(s.Path), dirPerm); err != nil {
+			return err
+		}
 		if s.Copy != "" {
 			steps = append(steps, step{u.m.journal.path(filepath.Join(restorePointDirName, s.Copy)), s.Path})
 		}

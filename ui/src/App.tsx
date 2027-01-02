@@ -1007,7 +1007,9 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                           <Route
                                             path="/incidents"
                                             element={
-                                              <ActiveLicenseDeveloperElement>
+                                              <ActiveLicenseDeveloperElement
+                                                namespaceScoped
+                                              >
                                                 <IncidentsPage />
                                               </ActiveLicenseDeveloperElement>
                                             }
@@ -1015,7 +1017,9 @@ function AppInner({ config: initialConfig }: Props): React.ReactElement {
                                           <Route
                                             path="/incident-providers"
                                             element={
-                                              <ActiveLicenseDeveloperElement>
+                                              <ActiveLicenseDeveloperElement
+                                                namespaceScoped
+                                              >
                                                 <IncidentProvidersPage />
                                               </ActiveLicenseDeveloperElement>
                                             }

@@ -614,18 +614,14 @@ func (s *NamespaceSettings) NotificationStore() (notification.Store, error) {
 	)
 }
 
-// IncidentStore opens the namespace's incident policies and incidents, which
-// name the server's providers, creating their directories.
+// IncidentStore opens the namespace's incident providers, policies, and
+// incidents, creating their directories.
 func (s *NamespaceSettings) IncidentStore() (incident.Store, error) {
 	enc, err := s.server.Encryptor()
 	if err != nil {
 		return nil, err
 	}
-	return NewIncidentStore(
-		s.backend.Collection(persis.CollectionIncidents),
-		s.server.backend.Collection(persis.CollectionIncidentProviders),
-		enc,
-	)
+	return NewIncidentStore(s.backend.Collection(persis.CollectionIncidents), enc)
 }
 
 // NotificationStateFile returns the file where the namespace's notification

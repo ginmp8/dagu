@@ -219,18 +219,15 @@ func (s *Service) DeleteProvider(ctx context.Context, providerID string) error {
 	if s.store == nil {
 		return incidentmodel.ErrProviderNotFound
 	}
-	if err := s.CheckProviderUnused(ctx, providerID); err != nil {
+	if err := s.checkProviderUnused(ctx, providerID); err != nil {
 		return err
 	}
 	return s.store.DeleteProvider(ctx, providerID)
 }
 
-// CheckProviderUnused returns an error wrapping ErrProviderInUse when a
-// policy set of the service's store names the provider.
-func (s *Service) CheckProviderUnused(ctx context.Context, providerID string) error {
-	if s.store == nil {
-		return nil
-	}
+// checkProviderUnused returns an error wrapping ErrProviderInUse when a
+// policy set names the provider.
+func (s *Service) checkProviderUnused(ctx context.Context, providerID string) error {
 	policySets, err := s.store.ListPolicySets(ctx)
 	if err != nil {
 		return err
@@ -336,26 +333,7 @@ func (s *Service) validatePolicies(ctx context.Context, policySet *incidentmodel
 	return nil
 }
 
-// TestOption configures SendProviderTest.
-type TestOption func(*testOptions)
-
-type testOptions struct {
-	hideErrors bool
-}
-
-// HideProviderErrors logs the error of a failed test delivery, which can
-// name the provider's webhook URL, and reports the delivery by the
-// provider's type and name instead, with no part of the cause, since users
-// see no provider's URL.
-func HideProviderErrors() TestOption {
-	return func(o *testOptions) { o.hideErrors = true }
-}
-
-func (s *Service) SendProviderTest(ctx context.Context, providerID string, opts ...TestOption) (*TestResult, error) {
-	var options testOptions
-	for _, opt := range opts {
-		opt(&options)
-	}
+func (s *Service) SendProviderTest(ctx context.Context, providerID string) (*TestResult, error) {
 	provider, err := s.GetProvider(ctx, providerID)
 	if err != nil {
 		return nil, err
@@ -378,7 +356,7 @@ func (s *Service) SendProviderTest(ctx context.Context, providerID string, opts 
 		ProviderType: provider.Type,
 	}
 	if _, err := s.sendProviderEvent(ctx, provider, providerActionTrigger, dedupKey, policy, event); err != nil {
-		result.Error = s.testError(result, err, options)
+		s.failTest(result, err)
 		return result, nil
 	}
 	resolveEvent := event
@@ -386,24 +364,25 @@ func (s *Service) SendProviderTest(ctx context.Context, providerID string, opts 
 	resolveEvent.Status.Status = ir.Succeeded
 	resolveEvent.Status.Error = ""
 	if _, err := s.sendProviderEvent(ctx, provider, providerActionResolve, dedupKey, policy, resolveEvent); err != nil {
-		result.Error = s.testError(result, err, options)
+		s.failTest(result, err)
 		return result, nil
 	}
 	result.Delivered = true
 	return result, nil
 }
 
-// testError returns the error reported for err, a failed test delivery of
-// result's provider, and logs err when options hide it.
-func (s *Service) testError(result *TestResult, err error, options testOptions) string {
-	if !options.hideErrors {
-		return err.Error()
-	}
-	s.logger.Warn("Incident provider test delivery failed",
+// failTest logs err, a failed test delivery, and describes it in result
+// without the body of a response, which can echo the URL of the request and a
+// token in it.
+func (s *Service) failTest(result *TestResult, err error) {
+	s.logger.Warn("Incident provider test failed",
 		slog.String("provider", result.ProviderName),
 		slog.String("error", err.Error()),
 	)
-	return fmt.Sprintf("delivery to %s provider %q failed; see the server log", result.ProviderType, result.ProviderName)
+	result.Error = err.Error()
+	if statusErr, ok := errors.AsType[httpStatusError](err); ok {
+		result.Error = httpStatusError{code: statusErr.code}.Error() + "; see the server log"
+	}
 }
 
 func (s *Service) NotificationDestinations() []string {
@@ -1043,7 +1022,8 @@ func (s *Service) sendSolarWinds(
 func (s *Service) doJSONRequest(req *http.Request) (*providerDeliveryResult, error) {
 	resp, err := s.http.Do(req) //nolint:gosec // Provider URLs are validated before request creation; private network targets require explicit configuration.
 	if err != nil {
-		return nil, temporaryDeliveryError{err: err}
+		// The text of err holds the URL of the provider, which may be a secret.
+		return nil, temporaryDeliveryError{err: errors.New("incident provider request failed: " + netutil.RequestError(err))}
 	}
 	defer func() {
 		_ = resp.Body.Close()
