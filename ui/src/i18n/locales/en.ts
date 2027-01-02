@@ -649,6 +649,10 @@ export const baseEnglish = {
     'Double-click: Navigate to sub dagRun',
   Download: 'Download',
   'Download full log': 'Download full log',
+  'Download step logs (ZIP)': 'Download step logs (ZIP)',
+  'Step logs of this run': 'Step logs of this run',
+  'Step logs of this run and its sub-runs':
+    'Step logs of this run and its sub-runs',
   'Could not request download': 'Could not request download',
   'Downstream steps keep their current status. If any of them is aborted, the run does not succeed.':
     'Downstream steps keep their current status. If any of them is aborted, the run does not succeed.',

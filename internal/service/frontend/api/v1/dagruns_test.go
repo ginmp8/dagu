@@ -10,16 +10,21 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/dagucloud/dagu/v3/api/v1"
+	"github.com/dagucloud/dagu/v3/internal/auth"
 	"github.com/dagucloud/dagu/v3/internal/cmn/config"
 	"github.com/dagucloud/dagu/v3/internal/cmn/procutil"
 	"github.com/dagucloud/dagu/v3/internal/cmn/stringutil"
@@ -29,6 +34,7 @@ import (
 	"github.com/dagucloud/dagu/v3/internal/persis"
 	filedagrun "github.com/dagucloud/dagu/v3/internal/persis/file/dagrun"
 	"github.com/dagucloud/dagu/v3/internal/persis/file/runpath"
+	localapi "github.com/dagucloud/dagu/v3/internal/service/frontend/api/v1"
 	"github.com/dagucloud/dagu/v3/internal/service/scheduler"
 	"github.com/dagucloud/dagu/v3/internal/test"
 	"github.com/dagucloud/dagu/v3/internal/testutil"
@@ -763,6 +769,144 @@ steps:
 		fmt.Sprintf("/api/v1/dag-runs/%s/%s/sub-dag-runs/%s/steps/log/download",
 			dagName, startBody.DagRunId, "non_existent_sub_run"),
 	).ExpectStatus(http.StatusNotFound).Send(t)
+}
+
+func TestDownloadStepLogsWithSubRuns(t *testing.T) {
+	t.Parallel()
+	server := test.SetupServer(t, test.WithConfigMutator(func(cfg *config.Config) {
+		cfg.Server.StrictValidation = true
+	}))
+	logDir := t.TempDir()
+	// seed stores a run of one step, whose log is the ID of the run.
+	seed := func(dagName, runID string, root ir.DAGRunRef, step ir.Step, subRuns ...ir.SubDAGRun) {
+		log := filepath.Join(logDir, runID)
+		require.NoError(t, os.WriteFile(log, []byte(runID), 0o600))
+		seedStepRun(t, server.DAGRunRepository, &ir.DAG{Name: dagName, Steps: []ir.Step{step}}, runID, root, log, subRuns...)
+	}
+	root := ir.NewDAGRunRef("zip-root", "root")
+	seed("zip-root", "root", ir.DAGRunRef{}, ir.Step{Name: "call"}, ir.SubDAGRun{DAGRunID: "missing"}, ir.SubDAGRun{DAGRunID: "child"})
+	seed("zip-child", "child", root, ir.Step{Name: "call"}, ir.SubDAGRun{DAGRunID: "grandchild"})
+	seed("zip-grandchild", "grandchild", root, ir.Step{Name: "work"})
+	// A run that dag.enqueue queued stores its child runs itself.
+	enqueue := ir.Step{Name: "enqueue", ExecutorConfig: ir.ExecutorConfig{Type: ir.ExecutorTypeDAGEnqueue}}
+	seed("zip-caller", "caller", ir.DAGRunRef{}, enqueue, ir.SubDAGRun{DAGRunID: "queued", DAGName: "zip-queued"})
+	seed("zip-queued", "queued", ir.DAGRunRef{}, ir.Step{Name: "call"}, ir.SubDAGRun{DAGRunID: "queued-child"})
+	seed("zip-child", "queued-child", ir.NewDAGRunRef("zip-queued", "queued"), ir.Step{Name: "work"})
+
+	const grandchild = "children/001-zip-grandchild/001-work/stdout.log"
+	for _, tc := range []struct {
+		name, path string
+		own, all   map[string]string
+	}{
+		{
+			name: "root run", path: "/zip-root/root",
+			own: map[string]string{"001-call/stdout.log": "root"},
+			all: map[string]string{
+				"001-call/stdout.log": "root",
+				"001-call/children/002-zip-child/001-call/stdout.log":    "child",
+				"001-call/children/002-zip-child/001-call/" + grandchild: "grandchild",
+			},
+		},
+		{
+			name: "child run", path: "/zip-root/root/sub-dag-runs/child",
+			own: map[string]string{"001-call/stdout.log": "child"},
+			all: map[string]string{"001-call/stdout.log": "child", "001-call/" + grandchild: "grandchild"},
+		},
+		{
+			name: "queued run", path: "/zip-caller/caller/sub-dag-runs/queued",
+			own: map[string]string{"001-call/stdout.log": "queued"},
+			all: map[string]string{
+				"001-call/stdout.log": "queued",
+				"001-call/children/001-zip-child/001-work/stdout.log": "queued-child",
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := "/api/v1/dag-runs" + tc.path + "/steps/log/download"
+			for query, want := range map[string]map[string]string{
+				"": tc.own, "?includeSubDAGRuns=false": tc.own, "?includeSubDAGRuns=true": tc.all,
+			} {
+				resp := server.Client().Get(path + query).ExpectStatus(http.StatusOK).Send(t)
+				assert.Equal(t, want, readLogArchive(t, resp.Body), "GET %s", query)
+				code, _, body := postLogForm(t, server, path+query, "")
+				require.Equal(t, http.StatusOK, code)
+				assert.Equal(t, want, readLogArchive(t, body), "POST %s", query)
+			}
+		})
+	}
+}
+
+// seedStepRun stores a succeeded run of dag, whose first step wrote log and
+// started subRuns. A root makes it a child run.
+func seedStepRun(t *testing.T, repository *persis.DAGRunRepository, dag *ir.DAG, runID string, root ir.DAGRunRef, log string, subRuns ...ir.SubDAGRun) {
+	t.Helper()
+	attempt, err := repository.CreateAttempt(t.Context(), dag, time.Now(), runID, persis.DAGRunCreateAttemptOptions{RootDAGRun: root})
+	require.NoError(t, err)
+	status := ir.InitialStatus(dag)
+	status.DAGRunID, status.AttemptID, status.Root, status.Status = runID, attempt.ID(), root, ir.Succeeded
+	status.Nodes[0].Stdout, status.Nodes[0].SubRuns = log, subRuns
+	require.NoError(t, attempt.Open(t.Context()))
+	require.NoError(t, attempt.Write(t.Context(), status))
+	require.NoError(t, attempt.Close(t.Context()))
+}
+
+// The logs of a child run need the same access as a download of that run alone.
+func TestStepLogsHiddenSubRun(t *testing.T) {
+	t.Parallel()
+	helper := test.Setup(t)
+	log := filepath.Join(t.TempDir(), "log")
+	require.NoError(t, os.WriteFile(log, []byte("log"), 0o600))
+	steps := []ir.Step{{Name: "work"}}
+	root := ir.NewDAGRunRef("shared", "root")
+	seedStepRun(t, helper.DAGRunRepository, &ir.DAG{Name: "shared", Steps: steps}, "root", ir.DAGRunRef{}, log,
+		ir.SubDAGRun{DAGRunID: "private"})
+	seedStepRun(t, helper.DAGRunRepository, &ir.DAG{Name: "private", Steps: steps, Labels: ir.NewLabels([]string{"workspace=ops"})}, "private", root, log)
+
+	apiImpl := newDAGPinAPIWithStore(helper, nil, localapi.WithAuthService(stubAuthService{}))
+	for workspace, want := range map[string][]string{
+		"ops":   {"001-work/stdout.log", "001-work/children/001-private/001-work/stdout.log"},
+		"other": {"001-work/stdout.log"},
+	} {
+		ctx := auth.WithUser(t.Context(), &auth.User{
+			Username:        workspace,
+			Role:            auth.RoleViewer,
+			WorkspaceAccess: &auth.WorkspaceAccess{Grants: []auth.WorkspaceGrant{{Workspace: workspace, Role: auth.RoleViewer}}},
+		})
+		response, err := apiImpl.DownloadDAGRunStepLogs(ctx, api.DownloadDAGRunStepLogsRequestObject{
+			Name: root.Name, DagRunId: root.ID, Params: api.DownloadDAGRunStepLogsParams{IncludeSubDAGRuns: new(true)},
+		})
+		require.NoError(t, err)
+		recorder := httptest.NewRecorder()
+		require.NoError(t, response.VisitDownloadDAGRunStepLogsResponse(recorder))
+		assert.ElementsMatch(t, want, slices.Collect(maps.Keys(readLogArchive(t, recorder.Body.String()))), workspace)
+	}
+}
+
+// An archive without a child run that is stored but cannot be read would look
+// complete, so the download breaks off instead.
+func TestStepLogsUnreadableSubRun(t *testing.T) {
+	t.Parallel()
+	server := test.SetupServer(t)
+	dag := &ir.DAG{Name: "zip-corrupt", Steps: []ir.Step{{Name: "call"}}}
+	seedStepRun(t, server.DAGRunRepository, dag, "root", ir.DAGRunRef{}, "", ir.SubDAGRun{DAGRunID: "child"})
+	seedStepRun(t, server.DAGRunRepository, dag, "child", ir.NewDAGRunRef(dag.Name, "root"), "")
+	var corrupted int
+	require.NoError(t, filepath.WalkDir(server.Config.Paths.DAGRunsDir, func(path string, _ fs.DirEntry, err error) error {
+		if err != nil || filepath.Base(path) != "status.jsonl" || !strings.Contains(path, "child") {
+			return err
+		}
+		corrupted++
+		return os.WriteFile(path, []byte("{broken\n"), 0o600)
+	}))
+	require.Equal(t, 1, corrupted)
+
+	resp, err := http.Get(fmt.Sprintf("http://%s:%d/api/v1/dag-runs/zip-corrupt/root/steps/log/download?includeSubDAGRuns=true",
+		server.Config.Server.Host, server.Config.Server.Port))
+	if err == nil {
+		_, err = io.Copy(io.Discard, resp.Body)
+		_ = resp.Body.Close()
+	}
+	require.Error(t, err)
 }
 
 func TestGetDAGRunSpecInline(t *testing.T) {

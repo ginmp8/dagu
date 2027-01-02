@@ -1434,12 +1434,16 @@ func (a *API) DownloadDAGRunStepLogs(ctx context.Context, request api.DownloadDA
 		return nil, err
 	}
 
-	return &stepLogArchiveResponse{
+	response := &stepLogArchiveResponse{
 		ctx:      ctx,
 		status:   dagStatus,
 		openLog:  a.dagRunRepository.OpenLog,
 		filename: fmt.Sprintf("%s-%s-steps.zip", sanitizeFilename(request.Name), sanitizeFilename(request.DagRunId)),
-	}, nil
+	}
+	if valueOf(request.Params.IncludeSubDAGRuns) {
+		response.readSubRun = a.subRunStatusReader(ref)
+	}
+	return response, nil
 }
 
 func (a *API) UpdateDAGRunStepStatus(ctx context.Context, request api.UpdateDAGRunStepStatusRequestObject) (api.UpdateDAGRunStepStatusResponseObject, error) {
@@ -2473,7 +2477,7 @@ func (a *API) DownloadSubDAGRunStepLog(ctx context.Context, request api.Download
 
 func (a *API) DownloadSubDAGRunStepLogs(ctx context.Context, request api.DownloadSubDAGRunStepLogsRequestObject) (api.DownloadSubDAGRunStepLogsResponseObject, error) {
 	root := ir.NewDAGRunRef(request.Name, request.DagRunId)
-	dagStatus, err := a.getReferencedDAGRunStatus(ctx, root, request.SubDAGRunId, "")
+	storedUnder, dagStatus, err := a.getReferencedDAGRunStatusWithRef(ctx, root, request.SubDAGRunId, "")
 	if err != nil {
 		if isDAGRunLookupNotFound(err) {
 			return &api.DownloadSubDAGRunStepLogs404JSONResponse{
@@ -2487,12 +2491,16 @@ func (a *API) DownloadSubDAGRunStepLogs(ctx context.Context, request api.Downloa
 		return nil, err
 	}
 
-	return &stepLogArchiveResponse{
+	response := &stepLogArchiveResponse{
 		ctx:      ctx,
 		status:   dagStatus,
 		openLog:  a.dagRunRepository.OpenLog,
 		filename: fmt.Sprintf("%s-%s-sub-%s-steps.zip", sanitizeFilename(request.Name), sanitizeFilename(request.DagRunId), sanitizeFilename(request.SubDAGRunId)),
-	}, nil
+	}
+	if valueOf(request.Params.IncludeSubDAGRuns) {
+		response.readSubRun = a.subRunStatusReader(storedUnder)
+	}
+	return response, nil
 }
 
 func (a *API) UpdateSubDAGRunStepStatus(ctx context.Context, request api.UpdateSubDAGRunStepStatusRequestObject) (api.UpdateSubDAGRunStepStatusResponseObject, error) {

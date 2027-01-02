@@ -13,7 +13,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Download, FileArchive } from 'lucide-react';
+import { Download } from 'lucide-react';
 import { components, Status } from '../../../../api/v1/schema';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,6 +48,7 @@ import {
 } from './LogOrderToggle';
 import { calculateTotalPages, useLastPageFallback } from './logPages';
 import { LogViewModeSwitch, type LogViewMode } from './LogViewModeSwitch';
+import { StepLogsZipButton } from './StepLogsZipButton';
 import { useLiveEnd } from './useLiveEnd';
 import { ToggleButton, ToggleGroup } from '@/components/ui/toggle-group';
 
@@ -382,9 +383,7 @@ function ExecutionLog({
   ]);
 
   const handleDownloadStepLogs = useCallback(
-    async (event: React.MouseEvent<HTMLButtonElement>) => {
-      const button = event.currentTarget;
-      button.disabled = true;
+    async (includeSubRuns: boolean) => {
       try {
         const endpoint = isSubDAGRun
           ? `${config.apiURL}/dag-runs/${dagRun?.rootDAGRunName}/${dagRun?.rootDAGRunId}/sub-dag-runs/${dagRun?.dagRunId}/steps/log/download`
@@ -392,6 +391,7 @@ function ExecutionLog({
         const url = new URL(endpoint, window.location.origin);
         url.searchParams.set('remoteNode', remoteNode);
         if (namespace) url.searchParams.set(NAMESPACE_PARAM, namespace);
+        if (includeSubRuns) url.searchParams.set('includeSubDAGRuns', 'true');
         const outcome = await downloadFile(
           url.toString(),
           `${name}-${dagRunId}-steps.zip`,
@@ -405,8 +405,6 @@ function ExecutionLog({
         }
       } catch (err) {
         showDownloadError(err);
-      } finally {
-        button.disabled = false;
       }
     },
     [
@@ -596,17 +594,11 @@ function ExecutionLog({
             </I18nProps>
 
             {/* Download step log archive */}
-            <I18nProps>
-              <Button
-                size="icon-sm"
-                variant="outline"
-                onClick={handleDownloadStepLogs}
-                disabled={isNavigating}
-                title="Download step logs (ZIP)"
-              >
-                <FileArchive className="h-4 w-4" />
-              </Button>
-            </I18nProps>
+            <StepLogsZipButton
+              dagRun={dagRun}
+              disabled={isNavigating}
+              onDownload={handleDownloadStepLogs}
+            />
             {toolbarExtra}
 
             {/* Live mode toggle - only visible when DAG is running */}

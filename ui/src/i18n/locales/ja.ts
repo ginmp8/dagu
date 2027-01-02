@@ -655,6 +655,9 @@ export const baseJapanese = {
   'Double-click: Navigate to sub dagRun': 'ダブルクリック：サブ dagRun に移動',
   Download: 'ダウンロード',
   'Download full log': '完全なログをダウンロード',
+  'Download step logs (ZIP)': 'ステップログをダウンロード (ZIP)',
+  'Step logs of this run': 'この実行のステップログ',
+  'Step logs of this run and its sub-runs': 'この実行とサブ実行のステップログ',
   'Could not request download': 'ダウンロードを要求できませんでした',
   'Downstream steps keep their current status. If any of them is aborted, the run does not succeed.':
     '下流のステップは現在のステータスを保持します。その中に中止されたステップがある場合、実行は成功になりません。',

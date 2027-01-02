@@ -662,6 +662,10 @@ export const baseGerman = {
   'Double-click: Navigate to sub dagRun': 'Doppelklick: zum Unterlauf',
   Download: 'Herunterladen',
   'Download full log': 'Ganzes Protokoll herunterladen',
+  'Download step logs (ZIP)': 'Schrittprotokolle herunterladen (ZIP)',
+  'Step logs of this run': 'Schrittprotokolle dieses Laufs',
+  'Step logs of this run and its sub-runs':
+    'Schrittprotokolle dieses Laufs und seiner Unterläufe',
   'Could not request download': 'Der Download konnte nicht angefordert werden',
   'Downstream steps keep their current status. If any of them is aborted, the run does not succeed.':
     'Nachfolgende Schritte behalten ihren Status. Ist einer davon abgebrochen, endet der Lauf nicht erfolgreich.',

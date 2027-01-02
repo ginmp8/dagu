@@ -670,6 +670,10 @@ export const baseFrench = {
     'Double-clic\u00a0: ouvrir la sous-exécution',
   Download: 'Télécharger',
   'Download full log': 'Télécharger le journal complet',
+  'Download step logs (ZIP)': 'Télécharger les journaux des étapes (ZIP)',
+  'Step logs of this run': 'Journaux des étapes de cette exécution',
+  'Step logs of this run and its sub-runs':
+    'Journaux des étapes de cette exécution et de ses sous-exécutions',
   'Could not request download': 'Impossible de demander le téléchargement',
   'Downstream steps keep their current status. If any of them is aborted, the run does not succeed.':
     'Les étapes en aval conservent leur statut actuel. Si l’une d’elles est interrompue, l’exécution ne réussit pas.',

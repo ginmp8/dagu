@@ -638,6 +638,9 @@ export const baseChinese = {
   'Double-click: Navigate to sub dagRun': '双击：导航到子 DAG 运行',
   Download: '下载',
   'Download full log': '下载完整日志',
+  'Download step logs (ZIP)': '下载步骤日志 (ZIP)',
+  'Step logs of this run': '本次运行的步骤日志',
+  'Step logs of this run and its sub-runs': '本次运行及其子运行的步骤日志',
   'Could not request download': '无法请求下载',
   'Downstream steps keep their current status. If any of them is aborted, the run does not succeed.':
     '下游步骤保持当前状态。如果其中有步骤已中止，本次运行不会成功。',

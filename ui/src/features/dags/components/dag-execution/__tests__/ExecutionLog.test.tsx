@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActivityLine } from '../ActivityLine';
@@ -859,6 +860,113 @@ describe('ExecutionLog ZIP download', () => {
     }
   );
 
+  const subRuns = [{ dagRunId: 'child' }];
+  const step = { name: 'call' };
+  const enqueue = { ...step, executorConfig: { type: 'dag_enqueue' } };
+
+  it.each([
+    { label: 'a step', run: { nodes: [{ step, subRuns }] } },
+    {
+      label: 'an earlier execution',
+      run: { nodes: [{ step, subRunsRepeated: subRuns }] },
+    },
+    { label: 'a handler', run: { onExit: { step, subRuns } } },
+  ])('offers the logs of the sub-runs of $label', async ({ run }) => {
+    vi.mocked(downloadFile).mockResolvedValue('started');
+    const user = userEvent.setup();
+    render(
+      <ExecutionLog name="example" dagRunId="run" dagRun={run as never} />,
+      { wrapper: UserPreferencesProvider }
+    );
+    const button = screen.getByRole('button', {
+      name: 'Download step logs (ZIP)',
+    });
+    const url = `${window.location.origin}/api/v1/dag-runs/example/run/steps/log/download?remoteNode=edge`;
+
+    // The keyboard alone reaches both choices.
+    act(() => button.focus());
+    await user.keyboard('{Enter}');
+    expect(
+      screen.getByRole('menuitem', { name: 'Step logs of this run' })
+    ).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(downloadFile).toHaveBeenLastCalledWith(
+      url,
+      'example-run-steps.zip',
+      'form'
+    );
+
+    await vi.waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'));
+    act(() => button.focus());
+    await user.keyboard('{Enter}{ArrowDown}');
+    expect(
+      screen.getByRole('menuitem', {
+        name: 'Step logs of this run and its sub-runs',
+      })
+    ).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(downloadFile).toHaveBeenLastCalledWith(
+      `${url}&includeSubDAGRuns=true`,
+      'example-run-steps.zip',
+      'form'
+    );
+  });
+
+  it('downloads at once when no sub-run has logs to include', () => {
+    const run = { nodes: [{ step }, { step: enqueue, subRuns }] };
+    render(
+      <ExecutionLog name="example" dagRunId="run" dagRun={run as never} />,
+      { wrapper: UserPreferencesProvider }
+    );
+    const button = screen.getByRole('button', {
+      name: 'Download step logs (ZIP)',
+    });
+    expect(button).not.toHaveAttribute('aria-haspopup');
+    fireEvent.click(button);
+    expect(downloadFile).toHaveBeenCalledTimes(1);
+  });
+
+  // In Dagu Desktop, a download is pending until the file is saved.
+  it.each([
+    {
+      label: 'menu',
+      run: { nodes: [{ step, subRuns }] },
+      keys: '{Enter}{Enter}',
+    },
+    { label: 'button', run: { nodes: [{ step }] }, keys: '{Enter}' },
+  ])(
+    'keeps the focus on the $label during a download',
+    async ({ run, keys }) => {
+      let finish: (result: 'saved') => void = () => {};
+      vi.mocked(downloadFile).mockReturnValue(
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+      );
+      const user = userEvent.setup();
+      render(
+        <ExecutionLog name="example" dagRunId="run" dagRun={run as never} />,
+        { wrapper: UserPreferencesProvider }
+      );
+      const button = screen.getByRole('button', {
+        name: 'Download step logs (ZIP)',
+      });
+
+      act(() => button.focus());
+      await user.keyboard(keys);
+      await vi.waitFor(() => expect(button).toHaveFocus());
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      await user.keyboard(keys);
+      expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+      expect(downloadFile).toHaveBeenCalledTimes(1);
+
+      await act(async () => finish('saved'));
+      expect(button).toHaveFocus();
+      await user.keyboard(keys);
+      expect(downloadFile).toHaveBeenCalledTimes(2);
+    }
+  );
+
   // Dagu Desktop asked where to save the file, so no toast points to the
   // browser's downloads.
   it('says nothing more once Dagu Desktop saved the file', async () => {
@@ -872,7 +980,7 @@ describe('ExecutionLog ZIP download', () => {
 
     fireEvent.click(button);
 
-    await vi.waitFor(() => expect(button).toBeEnabled());
+    await vi.waitFor(() => expect(button).not.toHaveAttribute('aria-disabled'));
     expect(downloadFile).toHaveBeenCalledTimes(1);
     expect(showToast).not.toHaveBeenCalled();
   });
@@ -1254,14 +1362,16 @@ describe('ExecutionLog download feedback', () => {
         name: 'Download step logs (ZIP)',
       });
       vi.mocked(downloadFile).mockImplementation(async () => {
-        expect(button).toBeDisabled();
         if (fail) {
           throw new Error('Cannot submit');
         }
         return 'started';
       });
       fireEvent.click(button);
-      await vi.waitFor(() => expect(button).toBeEnabled());
+      expect(button).toHaveAttribute('aria-disabled', 'true');
+      await vi.waitFor(() =>
+        expect(button).not.toHaveAttribute('aria-disabled')
+      );
       if (fail) {
         expect(showToast).toHaveBeenCalledWith('Cannot submit', {
           variant: 'error',

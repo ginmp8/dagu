@@ -79,6 +79,80 @@ func TestStepLogArchiveEmpty(t *testing.T) {
 	require.Empty(t, archive.File)
 }
 
+func TestStepLogArchiveSubRuns(t *testing.T) {
+	t.Parallel()
+	runs := map[string]*ir.DAGRunStatus{
+		"single": {Name: "report", DAGRunID: "single", Nodes: []*ir.Node{
+			// A stored run that lists itself and its parent is corrupt.
+			{Step: ir.Step{Name: "build"}, Stdout: "log", SubRuns: []ir.SubDAGRun{{DAGRunID: "deep"}, {DAGRunID: "single"}}},
+		}},
+		"deep": {Name: "../deep", OnExit: &ir.Node{
+			Step: ir.Step{Name: "cleanup"}, Stderr: "log", SubRuns: []ir.SubDAGRun{{DAGRunID: "single"}},
+		}},
+		"us":      {Name: "region", Nodes: []*ir.Node{{Step: ir.Step{Name: "build"}, Stdout: "log"}}},
+		"asia":    {Name: "region", Nodes: []*ir.Node{{Step: ir.Step{Name: "build"}, Stdout: "log"}}},
+		"earlier": {Name: "region", Nodes: []*ir.Node{{Step: ir.Step{Name: "build"}, Stdout: "log"}}},
+		"web":     {Name: "root-host", Nodes: []*ir.Node{{Step: ir.Step{Name: "host"}, Stdout: "log"}}},
+		"queued":  {Name: "queued", Nodes: []*ir.Node{{Step: ir.Step{Name: "later"}, Stdout: "log"}}},
+	}
+	response := stepLogArchiveResponse{
+		ctx: t.Context(),
+		openLog: func(context.Context, string) (io.ReadCloser, error) {
+			return io.NopCloser(strings.NewReader("log")), nil
+		},
+		status: &ir.DAGRunStatus{Nodes: []*ir.Node{
+			{Step: ir.Step{Name: "one"}, Stdout: "log", SubRuns: []ir.SubDAGRun{{DAGRunID: "single"}}},
+			{
+				Step: ir.Step{Name: "parallel"}, Stdout: "log",
+				SubRuns: []ir.SubDAGRun{{DAGRunID: "us"}, {DAGRunID: "missing"}, {DAGRunID: "asia"}},
+				// A repeat of an action goes on in the same child run.
+				SubRunsRepeated: []ir.SubDAGRun{{DAGRunID: "us"}, {DAGRunID: "earlier"}},
+			},
+			{Step: ir.Step{Name: "nodes"}, Stdout: "log", SubRuns: []ir.SubDAGRun{{DAGRunID: "web", Node: "web.1", DAGName: "root-host"}}},
+			{
+				Step:   ir.Step{Name: "enqueue", ExecutorConfig: ir.ExecutorConfig{Type: ir.ExecutorTypeDAGEnqueue}},
+				Stdout: "log", SubRuns: []ir.SubDAGRun{{DAGRunID: "queued"}},
+			},
+		}},
+	}
+	entries := func() []string {
+		var buf bytes.Buffer
+		require.NoError(t, response.writeArchive(&buf))
+		archive, err := zip.NewReader(bytes.NewReader(buf.Bytes()), int64(buf.Len()))
+		require.NoError(t, err)
+		var names []string
+		for _, entry := range archive.File {
+			names = append(names, entry.Name)
+		}
+		return names
+	}
+
+	require.Equal(t, []string{
+		"001-one/stdout.log", "002-parallel/stdout.log", "003-nodes/stdout.log", "004-enqueue/stdout.log",
+	}, entries())
+
+	response.readSubRun = func(_ context.Context, id string) (*ir.DAGRunStatus, error) { return runs[id], nil }
+	require.Equal(t, []string{
+		"001-one/stdout.log",
+		"001-one/children/001-report/001-build/stdout.log",
+		"001-one/children/001-report/001-build/children/001-___deep/001-cleanup/stderr.log",
+		"002-parallel/stdout.log",
+		"002-parallel/children/001-region/001-build/stdout.log",
+		"002-parallel/children/003-region/001-build/stdout.log",
+		"002-parallel/children/005-region/001-build/stdout.log",
+		"003-nodes/stdout.log",
+		"003-nodes/children/001-web_1/001-host/stdout.log",
+		"004-enqueue/stdout.log",
+	}, entries())
+
+	// The requested run does not go in again below itself either.
+	response.status = runs["single"]
+	require.Equal(t, []string{
+		"001-build/stdout.log",
+		"001-build/children/001-___deep/001-cleanup/stderr.log",
+	}, entries())
+}
+
 func TestStepLogArchiveLarge(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -127,14 +201,27 @@ func (archiveErrorReader) Read([]byte) (int, error) { return 0, io.ErrUnexpected
 
 func TestStepLogArchiveAbort(t *testing.T) {
 	t.Parallel()
-	for _, failure := range []string{"open", "read", "cancel"} {
+	for _, failure := range []string{"open", "read", "cancel", "sub run", "cancel in sub run"} {
 		t.Run(failure, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 			reader := &archiveTestReader{Reader: archiveErrorReader{}}
+			node := &ir.Node{Stdout: "log"}
+			if strings.HasSuffix(failure, "sub run") {
+				node = &ir.Node{SubRuns: []ir.SubDAGRun{{DAGRunID: "first"}, {DAGRunID: "second"}}}
+			}
+			var subRuns []string
 			response := stepLogArchiveResponse{
 				ctx:    ctx,
-				status: &ir.DAGRunStatus{Nodes: []*ir.Node{{Stdout: "log"}}},
+				status: &ir.DAGRunStatus{Nodes: []*ir.Node{node}},
+				readSubRun: func(_ context.Context, id string) (*ir.DAGRunStatus, error) {
+					subRuns = append(subRuns, id)
+					if failure == "sub run" {
+						return nil, errors.New("cannot read child run")
+					}
+					cancel()
+					return &ir.DAGRunStatus{}, nil
+				},
 				openLog: func(context.Context, string) (io.ReadCloser, error) {
 					if failure == "open" {
 						return nil, errors.New("cannot open log")
@@ -151,6 +238,9 @@ func TestStepLogArchiveAbort(t *testing.T) {
 			require.Error(t, err)
 			if failure == "read" {
 				require.True(t, reader.closed)
+			}
+			if strings.HasSuffix(failure, "sub run") {
+				require.Equal(t, []string{"first"}, subRuns)
 			}
 		})
 	}

@@ -5,6 +5,7 @@ package api
 
 import (
 	"archive/zip"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,6 +14,7 @@ import (
 	"mime"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 	"github.com/dagucloud/dagu/v3/internal/cmn/logger"
 	"github.com/dagucloud/dagu/v3/internal/cmn/logger/tag"
 	"github.com/dagucloud/dagu/v3/internal/cmn/logpath"
+	"github.com/dagucloud/dagu/v3/internal/dagrun"
 	"github.com/dagucloud/dagu/v3/internal/ir"
 	"github.com/go-chi/chi/v5/middleware"
 )
@@ -28,13 +31,17 @@ import (
 const (
 	stepLogArchiveContentType = "application/zip"
 	stepLogFormContentType    = "application/x-www-form-urlencoded"
+	stepLogChildrenDir        = "children"
 )
 
 type stepLogArchiveResponse struct {
-	ctx      context.Context
-	status   *ir.DAGRunStatus
-	openLog  func(context.Context, string) (io.ReadCloser, error)
-	filename string
+	ctx     context.Context
+	status  *ir.DAGRunStatus
+	openLog func(context.Context, string) (io.ReadCloser, error)
+	// readSubRun reads the status of a child run by its ID. It returns nil for
+	// one that the archive leaves out. A nil func leaves out all of them.
+	readSubRun func(context.Context, string) (*ir.DAGRunStatus, error)
+	filename   string
 }
 
 func (r *stepLogArchiveResponse) VisitDownloadDAGRunStepLogsResponse(w http.ResponseWriter) error {
@@ -59,12 +66,24 @@ func (r *stepLogArchiveResponse) writeTo(w http.ResponseWriter) error {
 
 func (r *stepLogArchiveResponse) writeArchive(w io.Writer) error {
 	archive := zip.NewWriter(w)
-	siblings := runStepNames(r.status)
-	for i, node := range r.status.NodesInRunOrder() {
+	if err := r.writeRun(archive, "", r.status, []string{r.status.DAGRunID}); err != nil {
+		return err
+	}
+	if err := r.ctx.Err(); err != nil {
+		return err
+	}
+	return archive.Close()
+}
+
+// writeRun adds the step logs of a run under prefix, which is empty or ends
+// with a slash. lineage has the run IDs from the requested run down to this one.
+func (r *stepLogArchiveResponse) writeRun(archive *zip.Writer, prefix string, status *ir.DAGRunStatus, lineage []string) error {
+	siblings := runStepNames(status)
+	for i, node := range status.NodesInRunOrder() {
 		if node == nil {
 			continue
 		}
-		directory := fmt.Sprintf("%03d-%s", i+1, fileutil.SafeName(node.Step.Name))
+		directory := fmt.Sprintf("%s%03d-%s", prefix, i+1, fileutil.SafeName(node.Step.Name))
 		for _, stream := range []struct{ name, path string }{
 			{"stdout", node.Stdout}, {"stderr", node.Stderr},
 		} {
@@ -98,11 +117,50 @@ func (r *stepLogArchiveResponse) writeArchive(w io.Writer) error {
 				return err
 			}
 		}
+		if err := r.writeSubRuns(archive, directory, node, lineage); err != nil {
+			return err
+		}
 	}
-	if err := r.ctx.Err(); err != nil {
-		return err
+	return nil
+}
+
+// writeSubRuns adds the step logs of a step's child runs, those of its earlier
+// executions included, each under <directory>/children/<position>-<name>/.
+// Positions follow the order in which the API lists the child runs.
+func (r *stepLogArchiveResponse) writeSubRuns(archive *zip.Writer, directory string, node *ir.Node, lineage []string) error {
+	// The runs that dag.enqueue queues are no child runs.
+	if r.readSubRun == nil || node.Step.ExecutorConfig.Type == ir.ExecutorTypeDAGEnqueue {
+		return nil
 	}
-	return archive.Close()
+	// A repeated action lists the same child run once for each execution.
+	seen := make(map[string]struct{})
+	for i, subRun := range slices.Concat(node.SubRuns, node.EarlierSubRuns()) {
+		if err := r.ctx.Err(); err != nil {
+			return err
+		}
+		if _, ok := seen[subRun.DAGRunID]; ok {
+			continue
+		}
+		seen[subRun.DAGRunID] = struct{}{}
+		// Only corrupt data makes a run its own descendant. The archive has to
+		// end even then.
+		if slices.Contains(lineage, subRun.DAGRunID) {
+			continue
+		}
+		status, err := r.readSubRun(r.ctx, subRun.DAGRunID)
+		if err != nil {
+			return err
+		}
+		if status == nil {
+			continue
+		}
+		name := cmp.Or(subRun.Node, status.Name)
+		prefix := fmt.Sprintf("%s/%s/%03d-%s/", directory, stepLogChildrenDir, i+1, fileutil.SafeName(name))
+		if err := r.writeRun(archive, prefix, status, append(lineage, subRun.DAGRunID)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // writeForeachDir adds a foreach step's item records and body logs under
@@ -145,6 +203,29 @@ func (r *stepLogArchiveResponse) writeForeachDir(archive *zip.Writer, directory,
 		}
 		return closeErr
 	})
+}
+
+// subRunStatusReader returns how a step log archive reads the child runs that
+// root stores. One that is missing, that has no status yet, or that the caller
+// cannot see reads as nil. The reads bypass the status cache, so that a large
+// run does not push other runs out of it.
+func (a *API) subRunStatusReader(root ir.DAGRunRef) func(context.Context, string) (*ir.DAGRunStatus, error) {
+	return func(ctx context.Context, dagRunID string) (*ir.DAGRunStatus, error) {
+		var status *ir.DAGRunStatus
+		attempt, err := a.dagRunRepository.FindSubAttempt(ctx, root, dagRunID)
+		if err == nil {
+			status, err = attempt.ReadStatusUncached(ctx)
+		}
+		switch {
+		case isDAGRunLookupNotFound(err), errors.Is(err, dagrun.ErrNoStatusData), errors.Is(err, fs.ErrNotExist):
+			return nil, nil
+		case err != nil:
+			return nil, fmt.Errorf("failed to read child run %s: %w", dagRunID, err)
+		case !a.canAccessWorkspace(ctx, statusWorkspaceName(status)):
+			return nil, nil
+		}
+		return status, nil
+	}
 }
 
 // logFileResponse streams one log file as a text attachment and closes it afterwards.
@@ -257,7 +338,7 @@ func (r stepLogFormResponse) VisitDownloadSubDAGRunStepLogsFormResponse(w http.R
 
 func (a *API) DownloadDAGRunStepLogsForm(ctx context.Context, request api.DownloadDAGRunStepLogsFormRequestObject) (api.DownloadDAGRunStepLogsFormResponseObject, error) {
 	response, err := a.DownloadDAGRunStepLogs(ctx, api.DownloadDAGRunStepLogsRequestObject{
-		Name: request.Name, DagRunId: request.DagRunId,
+		Name: request.Name, DagRunId: request.DagRunId, Params: api.DownloadDAGRunStepLogsParams(request.Params),
 	})
 	if err != nil {
 		return nil, err
@@ -268,6 +349,7 @@ func (a *API) DownloadDAGRunStepLogsForm(ctx context.Context, request api.Downlo
 func (a *API) DownloadSubDAGRunStepLogsForm(ctx context.Context, request api.DownloadSubDAGRunStepLogsFormRequestObject) (api.DownloadSubDAGRunStepLogsFormResponseObject, error) {
 	response, err := a.DownloadSubDAGRunStepLogs(ctx, api.DownloadSubDAGRunStepLogsRequestObject{
 		Name: request.Name, DagRunId: request.DagRunId, SubDAGRunId: request.SubDAGRunId,
+		Params: api.DownloadSubDAGRunStepLogsParams(request.Params),
 	})
 	if err != nil {
 		return nil, err

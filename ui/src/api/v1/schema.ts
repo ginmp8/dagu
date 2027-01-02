@@ -2156,7 +2156,8 @@ export interface paths {
         /**
          * Download step logs as ZIP of a DAG-run
          * @description Downloads stdout and stderr for the steps and lifecycle handlers of this
-         *     DAG-run only. Logs from nested DAG-runs are not included.
+         *     DAG-run. Logs of its child runs are not included unless
+         *     includeSubDAGRuns is true.
          *     Returns a streaming ZIP archive with no size limit. Each available log is
          *     stored as <index>-<step-name>/stdout.log or stderr.log, in run order.
          *     The body logs and item records of a foreach step are stored under
@@ -2707,7 +2708,8 @@ export interface paths {
         /**
          * Download step logs as ZIP of a sub DAG-run
          * @description Downloads stdout and stderr for the steps and lifecycle handlers of this
-         *     sub DAG-run only. Logs from nested DAG-runs are not included.
+         *     sub DAG-run. Logs of its child runs are not included unless
+         *     includeSubDAGRuns is true.
          *     Returns a streaming ZIP archive with no size limit. Each available log is
          *     stored as <index>-<step-name>/stdout.log or stderr.log, in run order.
          *     The body logs and item records of a foreach step are stored under
@@ -14140,6 +14142,8 @@ export interface components {
         NamespaceSelector: string;
         /** @description Leave out every run of the service DAGs, the DAGs that set a restart policy, whoever started it. Their state is read from the service DAG list instead. The service DAGs come from the DAG index, so a DAG file edited outside Dagu counts after the next DAG listing. */
         ExcludeServiceDAGRuns: boolean;
+        /** @description Also include the logs of the child runs of each step, at any depth. A child run has a folder <index>-<step-name>/children/<position>-<name>/ with the same layout, where <name> is its inventory node, or else its DAG. Positions follow subRuns and then subRunsRepeated of the step. Child runs that are missing, or that the caller cannot see, are skipped. Runs that dag.enqueue queued and child runs of a foreach body are not included. */
+        IncludeSubDAGRuns: boolean;
         /** @description Optional Wiki page path prefix within the selected namespace */
         WikiPagePrefix: components["schemas"]["WikiPagePath"];
         /** @description Filter by DAG names containing this value */
@@ -21229,6 +21233,8 @@ export interface operations {
                 namespace?: components["parameters"]["NamespaceSelector"];
                 /** @description With true, the request addresses the library DAG of the name and the runs of library DAGs in the namespace, apart from the namespace's own DAGs and their runs. A value that is not a boolean answers 400. */
                 library?: components["parameters"]["LibrarySelector"];
+                /** @description Also include the logs of the child runs of each step, at any depth. A child run has a folder <index>-<step-name>/children/<position>-<name>/ with the same layout, where <name> is its inventory node, or else its DAG. Positions follow subRuns and then subRunsRepeated of the step. Child runs that are missing, or that the caller cannot see, are skipped. Runs that dag.enqueue queued and child runs of a foreach body are not included. */
+                includeSubDAGRuns?: components["parameters"]["IncludeSubDAGRuns"];
             };
             header?: never;
             path: {
@@ -21281,6 +21287,8 @@ export interface operations {
                 namespace?: components["parameters"]["NamespaceSelector"];
                 /** @description With true, the request addresses the library DAG of the name and the runs of library DAGs in the namespace, apart from the namespace's own DAGs and their runs. A value that is not a boolean answers 400. */
                 library?: components["parameters"]["LibrarySelector"];
+                /** @description Also include the logs of the child runs of each step, at any depth. A child run has a folder <index>-<step-name>/children/<position>-<name>/ with the same layout, where <name> is its inventory node, or else its DAG. Positions follow subRuns and then subRunsRepeated of the step. Child runs that are missing, or that the caller cannot see, are skipped. Runs that dag.enqueue queued and child runs of a foreach body are not included. */
+                includeSubDAGRuns?: components["parameters"]["IncludeSubDAGRuns"];
             };
             header?: never;
             path: {
@@ -22972,6 +22980,8 @@ export interface operations {
                 namespace?: components["parameters"]["NamespaceSelector"];
                 /** @description With true, the request addresses the library DAG of the name and the runs of library DAGs in the namespace, apart from the namespace's own DAGs and their runs. A value that is not a boolean answers 400. */
                 library?: components["parameters"]["LibrarySelector"];
+                /** @description Also include the logs of the child runs of each step, at any depth. A child run has a folder <index>-<step-name>/children/<position>-<name>/ with the same layout, where <name> is its inventory node, or else its DAG. Positions follow subRuns and then subRunsRepeated of the step. Child runs that are missing, or that the caller cannot see, are skipped. Runs that dag.enqueue queued and child runs of a foreach body are not included. */
+                includeSubDAGRuns?: components["parameters"]["IncludeSubDAGRuns"];
             };
             header?: never;
             path: {
@@ -23026,6 +23036,8 @@ export interface operations {
                 namespace?: components["parameters"]["NamespaceSelector"];
                 /** @description With true, the request addresses the library DAG of the name and the runs of library DAGs in the namespace, apart from the namespace's own DAGs and their runs. A value that is not a boolean answers 400. */
                 library?: components["parameters"]["LibrarySelector"];
+                /** @description Also include the logs of the child runs of each step, at any depth. A child run has a folder <index>-<step-name>/children/<position>-<name>/ with the same layout, where <name> is its inventory node, or else its DAG. Positions follow subRuns and then subRunsRepeated of the step. Child runs that are missing, or that the caller cannot see, are skipped. Runs that dag.enqueue queued and child runs of a foreach body are not included. */
+                includeSubDAGRuns?: components["parameters"]["IncludeSubDAGRuns"];
             };
             header?: never;
             path: {
